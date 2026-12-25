@@ -1,6 +1,6 @@
 # Notidesk Privacy Policy
 
-Last updated: December 7, 2026
+Last updated: December 26, 2026
 
 This policy covers Notidesk for Windows and Notidesk for Mac ("Notidesk", "the app").
 Notidesk is an independent client for the [ntfy](https://ntfy.sh) notification service
@@ -8,9 +8,10 @@ and is not affiliated with the ntfy project.
 
 ## Summary
 
-Notidesk does not collect, sell or share any personal data. The developer runs no
-servers for the app and receives no data from it. There are no analytics, advertising,
-tracking or crash-reporting services in the app.
+Notidesk does not sell your data, and it has no advertising, tracking, usage analytics or
+crash reporting. The developer runs no servers for the app. The one thing the developer
+receives is a record of the optional Notidesk Supporter purchase, if you make it: from
+the store that sold it and, in the Mac App Store version, through RevenueCat (see below).
 
 ## What the app stores on your device
 
@@ -36,7 +37,13 @@ Notidesk connects only to:
 
 - **The Microsoft Store or the Mac App Store**, only to show and process the optional
   Notidesk Supporter purchase and to check whether you own it. The store handles the
-  payment; the developer receives no payment details or personal data from the app.
+  payment; the developer receives no payment details.
+- **RevenueCat**, only in Notidesk for Mac from the Mac App Store and only if you have
+  bought Notidesk Supporter. The app then sends the App Store's record of that purchase
+  with a random ID and basic technical details (such as app version, macOS version and
+  region) to [RevenueCat](https://www.revenuecat.com/privacy), which counts purchases for
+  the developer. It never receives your name, email address, topics, messages or server
+  credentials. If you have not bought it, the app does not contact RevenueCat.
 
 Those servers are run by their operators, not by the developer of Notidesk. What they
 log or store is governed by their own policies; for ntfy.sh, see
@@ -44,7 +51,7 @@ log or store is governed by their own policies; for ntfy.sh, see
 
 ## Children
 
-Notidesk is not directed at children and collects no data from anyone.
+Notidesk is not directed at children.
 
 ## Changes
 
