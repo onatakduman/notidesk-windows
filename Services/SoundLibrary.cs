@@ -55,7 +55,7 @@ public static class SoundLibrary
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Reading the sound's length failed: {ex.Message}");
+            Log.Error("Reading the sound's length failed", ex);
             throw new SoundImportException(Loc.S("Sound_ErrorUnreadable"));
         }
         if (duration.TotalSeconds > MaxSeconds)
@@ -86,7 +86,7 @@ public static class SoundLibrary
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Deleting the sound failed: {ex.Message}");
+            Log.Error("Deleting the sound failed", ex);
         }
     }
 }

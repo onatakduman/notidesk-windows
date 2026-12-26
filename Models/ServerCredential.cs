@@ -36,9 +36,9 @@ public sealed class ServerCredential
             }
             var who = AuthMode switch
             {
-                AuthMode.Token => "token",
-                AuthMode.UsernamePassword => string.IsNullOrWhiteSpace(Username) ? "user" : Username,
-                _ => "none",
+                AuthMode.Token => Services.Loc.S("Account_Token"),
+                AuthMode.UsernamePassword => string.IsNullOrWhiteSpace(Username) ? Services.Loc.S("Account_User") : Username,
+                _ => Services.Loc.S("Account_None"),
             };
             return $"{who} @ {host}";
         }
@@ -60,6 +60,6 @@ public sealed class ServerCredential
     }
 
     /// <summary>True if two server URLs refer to the same host (ignoring trailing slash/case).</summary>
-    public static bool SameServer(string a, string b) =>
-        string.Equals(a.TrimEnd('/'), b.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+    public static bool SameServer(string? a, string? b) =>
+        string.Equals(a?.Trim().TrimEnd('/'), b?.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 }

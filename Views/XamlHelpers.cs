@@ -47,6 +47,15 @@ public static class XamlHelpers
     public static string MuteTooltip(bool isMuted) =>
         Loc.S(isMuted ? "Mute_Unmute" : "Mute_Mute");
 
+    /// <summary>A topic's connection state in words.</summary>
+    public static string StatusName(Models.ConnectionStatus status) => Loc.S(status switch
+    {
+        Models.ConnectionStatus.Connected => "Status_Connected",
+        Models.ConnectionStatus.Connecting => "Status_Connecting",
+        Models.ConnectionStatus.Error => "Status_Error",
+        _ => "Status_Disconnected",
+    });
+
     public static InfoBarSeverity ErrorToSeverity(bool isError) =>
         isError ? InfoBarSeverity.Error : InfoBarSeverity.Success;
 
@@ -82,19 +91,21 @@ public static class XamlHelpers
     /// </summary>
     public static BitmapImage? MessageImage(string serverUrl, string topic, Uri? uri)
     {
-        if (uri is null)
+        // The URL comes from whoever published the message: only load web images, never
+        // files, network shares or app resources.
+        if (!UrlLauncher.IsWeb(uri))
         {
             return null;
         }
 
-        var auth = App.Subscriptions.GetImageAuthorization(serverUrl, topic, uri);
+        var auth = App.Subscriptions.GetImageAuthorization(serverUrl, topic, uri!);
         if (auth is null)
         {
             return new BitmapImage(uri);
         }
 
         var image = new BitmapImage();
-        _ = LoadWithAuthAsync(image, uri, auth);
+        _ = LoadWithAuthAsync(image, uri!, auth);
         return image;
     }
 
@@ -116,7 +127,7 @@ public static class XamlHelpers
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Image preview failed: {ex.Message}");
+            Log.Error("Image preview failed", ex);
         }
     }
 }

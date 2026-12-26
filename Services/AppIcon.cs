@@ -52,11 +52,11 @@ internal static class AppIcon
             {
                 return new System.Drawing.Icon(stream, size, size);
             }
-            Debug.WriteLine($"Tray icon: embedded resource '{ResourceName}' not found.");
+            Log.Info($"Tray icon: embedded resource '{ResourceName}' not found.");
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Tray icon: loading embedded icon failed: {ex}");
+            Log.Error("Tray icon: loading embedded icon failed", ex);
         }
 
         try
@@ -68,7 +68,7 @@ internal static class AppIcon
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Tray icon: loading {FilePath} failed: {ex}");
+            Log.Error($"Tray icon: loading {FilePath} failed", ex);
         }
 
         return null;
@@ -121,7 +121,7 @@ internal static class AppIcon
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Tray icon: drawing the unread dot failed: {ex}");
+            Log.Error("Tray icon: drawing the unread dot failed", ex);
             return null;
         }
     }

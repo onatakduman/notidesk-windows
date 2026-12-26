@@ -22,7 +22,10 @@ ntfy project.
 - **Publish** notifications with the full ntfy feature set: title, priority, tags,
   markdown, click URL, attachments (URL or local file), email, delayed delivery,
   and message templating.
-- **System tray**: closing the window keeps the app streaming in the background.
+- **System tray**: closing the window keeps the app streaming in the background. The
+  tray menu shows the latest messages.
+- **Keyboard shortcuts**: Ctrl+N subscribe, Ctrl+Shift+N publish, Ctrl+, settings,
+  Ctrl+Enter send.
   Single instance: opening the app again brings the running window back.
 - **Reliable streaming**: dead connections (e.g. after sleep) are detected and
   re-established, and messages published while the app was closed or offline are
@@ -36,7 +39,7 @@ ntfy project.
 ## Requirements
 
 - Windows 10 19041+ / Windows 11
-- .NET 9 SDK (for building)
+- .NET 9 SDK (for building; the Store version brings its own runtime)
 
 ## Build & run
 

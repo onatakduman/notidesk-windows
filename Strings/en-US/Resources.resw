@@ -764,4 +764,295 @@
   <data name="Unsubscribe_Title" xml:space="preserve">
     <value>Unsubscribe</value>
   </data>
+  <data name="Account_Token" xml:space="preserve">
+    <value>access token</value>
+  </data>
+  <data name="Account_User" xml:space="preserve">
+    <value>user</value>
+  </data>
+  <data name="Account_None" xml:space="preserve">
+    <value>no sign-in</value>
+  </data>
+  <data name="Main_OneTopic" xml:space="preserve">
+    <value>1 topic</value>
+  </data>
+  <data name="Main_TopicCount" xml:space="preserve">
+    <value>{0} topics</value>
+  </data>
+  <data name="Status_Connected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="Status_Connecting" xml:space="preserve">
+    <value>Connecting…</value>
+  </data>
+  <data name="Status_Disconnected" xml:space="preserve">
+    <value>Disconnected</value>
+  </data>
+  <data name="Status_Error" xml:space="preserve">
+    <value>Connection error</value>
+  </data>
+  <data name="Status_ErrorDetail" xml:space="preserve">
+    <value>Connection error: {0}</value>
+  </data>
+  <data name="Status_ConnectingTo" xml:space="preserve">
+    <value>Connecting to {0}…</value>
+  </data>
+  <data name="Status_CannotReach" xml:space="preserve">
+    <value>Can't reach {0}</value>
+  </data>
+  <data name="Status_Muted" xml:space="preserve">
+    <value>{0} · Muted</value>
+  </data>
+  <data name="TopicMenu_CopyUrl" xml:space="preserve">
+    <value>Copy topic URL</value>
+  </data>
+  <data name="TopicMenu_OpenInBrowser" xml:space="preserve">
+    <value>Open in browser</value>
+  </data>
+  <data name="Tray_NoMessages" xml:space="preserve">
+    <value>No notifications yet</value>
+  </data>
+  <data name="Tray_ShowNotifications" xml:space="preserve">
+    <value>Show notifications</value>
+  </data>
+  <data name="Toast_NewMessage" xml:space="preserve">
+    <value>New message</value>
+  </data>
+  <data name="Toast_TestTitle" xml:space="preserve">
+    <value>Notifications work</value>
+  </data>
+  <data name="Toast_TestBody" xml:space="preserve">
+    <value>This is how messages from your topics will appear.</value>
+  </data>
+  <data name="Common_Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="Send_ErrorFileMissing" xml:space="preserve">
+    <value>The file "{0}" can't be found.</value>
+  </data>
+  <data name="Credential_ErrorDuplicate" xml:space="preserve">
+    <value>This account is already saved.</value>
+  </data>
+  <data name="Supporter_NothingToRestore" xml:space="preserve">
+    <value>No earlier purchase was found for the Microsoft account signed in to the Store.</value>
+  </data>
+  <data name="SendDlg_IconURL.Header" xml:space="preserve">
+    <value>Icon URL</value>
+  </data>
+  <data name="SendDlg_IconURL.PlaceholderText" xml:space="preserve">
+    <value>PNG or JPEG</value>
+  </data>
+  <data name="SendDlg_Actions.Header" xml:space="preserve">
+    <value>Action buttons (up to three, separated by ;)</value>
+  </data>
+  <data name="SendDlg_Actions.PlaceholderText" xml:space="preserve">
+    <value>view, Open site, https://example.com</value>
+  </data>
+  <data name="Settings_SendTestNotification.Content" xml:space="preserve">
+    <value>Send test notification</value>
+  </data>
+  <data name="Settings_OpenWindowsNotifications.Content" xml:space="preserve">
+    <value>Windows notification settings</value>
+  </data>
+  <data name="Settings_NoAccounts.Text" xml:space="preserve">
+    <value>No accounts yet.</value>
+  </data>
+  <data name="Settings_RestorePurchase.Content" xml:space="preserve">
+    <value>Restore purchase</value>
+  </data>
+  <data name="Settings_Diagnostics.Text" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="Settings_DiagnosticsDescription.Text" xml:space="preserve">
+    <value>Notidesk keeps a log of errors and crashes on this PC. It is never sent anywhere; copy it when you report a problem. It has no messages or passwords, but can contain server names.</value>
+  </data>
+  <data name="Settings_ReportProblem.Content" xml:space="preserve">
+    <value>Report a problem…</value>
+  </data>
+  <data name="Settings_CopyDiagnostics.Content" xml:space="preserve">
+    <value>Copy diagnostics</value>
+  </data>
+  <data name="Settings_OpenLogFolder.Content" xml:space="preserve">
+    <value>Open log folder</value>
+  </data>
+  <data name="Settings_NtfyDocs.Text" xml:space="preserve">
+    <value>ntfy documentation</value>
+  </data>
+  <data name="Icon_bell_fill" xml:space="preserve">
+    <value>Bell</value>
+  </data>
+  <data name="Icon_exclamationmark_triangle_fill" xml:space="preserve">
+    <value>Warning</value>
+  </data>
+  <data name="Icon_server_rack" xml:space="preserve">
+    <value>Server</value>
+  </data>
+  <data name="Icon_externaldrive_fill" xml:space="preserve">
+    <value>Drive</value>
+  </data>
+  <data name="Icon_cpu" xml:space="preserve">
+    <value>Processor</value>
+  </data>
+  <data name="Icon_network" xml:space="preserve">
+    <value>Network</value>
+  </data>
+  <data name="Icon_lock_fill" xml:space="preserve">
+    <value>Lock</value>
+  </data>
+  <data name="Icon_house_fill" xml:space="preserve">
+    <value>Home</value>
+  </data>
+  <data name="Icon_cart_fill" xml:space="preserve">
+    <value>Cart</value>
+  </data>
+  <data name="Icon_envelope_fill" xml:space="preserve">
+    <value>Mail</value>
+  </data>
+  <data name="Icon_calendar" xml:space="preserve">
+    <value>Calendar</value>
+  </data>
+  <data name="Icon_chart_bar_fill" xml:space="preserve">
+    <value>Chart</value>
+  </data>
+  <data name="Icon_hammer_fill" xml:space="preserve">
+    <value>Tools</value>
+  </data>
+  <data name="Icon_gearshape_fill" xml:space="preserve">
+    <value>Gear</value>
+  </data>
+  <data name="Icon_bolt_fill" xml:space="preserve">
+    <value>Lightning</value>
+  </data>
+  <data name="Icon_leaf_fill" xml:space="preserve">
+    <value>Leaf</value>
+  </data>
+  <data name="Icon_heart_fill" xml:space="preserve">
+    <value>Heart</value>
+  </data>
+  <data name="Icon_star_fill" xml:space="preserve">
+    <value>Star</value>
+  </data>
+  <data name="Icon_camera_fill" xml:space="preserve">
+    <value>Camera</value>
+  </data>
+  <data name="Icon_doc_text_fill" xml:space="preserve">
+    <value>Document</value>
+  </data>
+  <data name="Icon_terminal_fill" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="Icon_cloud_fill" xml:space="preserve">
+    <value>Cloud</value>
+  </data>
+  <data name="Icon_dollarsign_circle_fill" xml:space="preserve">
+    <value>Money</value>
+  </data>
+  <data name="Icon_person_fill" xml:space="preserve">
+    <value>Person</value>
+  </data>
+  <data name="Msg_Attachment" xml:space="preserve">
+    <value>Attachment</value>
+  </data>
+  <data name="Msg_AvailableUntil" xml:space="preserve">
+    <value>Available until {0}</value>
+  </data>
+  <data name="Msg_CopyLink" xml:space="preserve">
+    <value>Copy link</value>
+  </data>
+  <data name="Msg_CopyMessage" xml:space="preserve">
+    <value>Copy message</value>
+  </data>
+  <data name="Msg_CopySelection" xml:space="preserve">
+    <value>Copy selection</value>
+  </data>
+  <data name="Msg_CopyTitle" xml:space="preserve">
+    <value>Copy title</value>
+  </data>
+  <data name="Msg_Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Msg_OpenAttachment" xml:space="preserve">
+    <value>Open attachment</value>
+  </data>
+  <data name="Msg_OpenLink" xml:space="preserve">
+    <value>Open link</value>
+  </data>
+  <data name="Msg_PriorityDefault" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="Msg_PriorityHigh" xml:space="preserve">
+    <value>High</value>
+  </data>
+  <data name="Msg_PriorityLow" xml:space="preserve">
+    <value>Low</value>
+  </data>
+  <data name="Msg_PriorityMax" xml:space="preserve">
+    <value>Max</value>
+  </data>
+  <data name="Msg_PriorityMin" xml:space="preserve">
+    <value>Min</value>
+  </data>
+  <data name="Msg_PriorityTooltip" xml:space="preserve">
+    <value>Priority: {0}</value>
+  </data>
+  <data name="Msg_SaveFailed" xml:space="preserve">
+    <value>Couldn't save the file: {0}</value>
+  </data>
+  <data name="Msg_SaveFileType" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="Msg_SaveHttpError" xml:space="preserve">
+    <value>The server answered with HTTP {0}.</value>
+  </data>
+  <data name="Msg_SaveTimeout" xml:space="preserve">
+    <value>The server stopped responding.</value>
+  </data>
+  <data name="Msg_Today" xml:space="preserve">
+    <value>Today</value>
+  </data>
+  <data name="Msg_Yesterday" xml:space="preserve">
+    <value>Yesterday</value>
+  </data>
+  <data name="MsgAttachmentExpired.Text" xml:space="preserve">
+    <value>Expired</value>
+  </data>
+  <data name="MsgAttachmentOpen.Content" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="MsgAttachmentSave.Text" xml:space="preserve">
+    <value>Save…</value>
+  </data>
+  <data name="MsgCopyButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Copy message</value>
+  </data>
+  <data name="MsgCopyButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Copy message</value>
+  </data>
+  <data name="MsgDeleteButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="MsgDeleteButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="MsgEmptyAllText.Text" xml:space="preserve">
+    <value>Messages from all your topics will appear here.</value>
+  </data>
+  <data name="MsgEmptyAllTitle.Text" xml:space="preserve">
+    <value>No notifications yet</value>
+  </data>
+  <data name="MsgEmptyPublish.Text" xml:space="preserve">
+    <value>Publish a notification…</value>
+  </data>
+  <data name="MsgOpenImage.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Open image</value>
+  </data>
+  <data name="MsgOpenImage.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Open image</value>
+  </data>
+  <data name="MsgTopicMenu.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Topic options</value>
+  </data>
+  <data name="MsgTopicMenu.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Topic options</value>
+  </data>
 </root>

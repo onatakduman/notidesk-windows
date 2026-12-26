@@ -98,6 +98,30 @@ public partial class NavEntry : ObservableObject
     /// <summary>Context-menu label that flips with mute state.</summary>
     public string MuteLabel => Loc.S(IsMuted ? "Mute_Unmute" : "Mute_Mute");
 
+    /// <summary>Topics with unread messages stand out in bold.</summary>
+    public Windows.UI.Text.FontWeight TitleWeight =>
+        HasUnread ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+
+    /// <summary>Tooltip of the connection dot, with the reason when it fails.</summary>
+    public string StatusText => Status switch
+    {
+        ConnectionStatus.Connected => Loc.S("Status_Connected"),
+        ConnectionStatus.Connecting => Loc.S("Status_Connecting"),
+        ConnectionStatus.Error when !string.IsNullOrWhiteSpace(Subscription?.LastError) =>
+            Loc.F("Status_ErrorDetail", Subscription!.LastError),
+        ConnectionStatus.Error => Loc.S("Status_Error"),
+        _ => Loc.S("Status_Disconnected"),
+    };
+
+    /// <summary>The line under the topic's name above the feed: its server, or what's wrong.</summary>
+    public string StatusSubtitle => Status switch
+    {
+        ConnectionStatus.Connecting => Loc.F("Status_ConnectingTo", Subtitle),
+        ConnectionStatus.Error => Loc.F("Status_CannotReach", Subtitle),
+        ConnectionStatus.Disconnected => Loc.S("Status_Disconnected"),
+        _ => IsMuted ? Loc.F("Status_Muted", Subtitle) : Subtitle,
+    };
+
     public ConnectionStatus Status => Subscription?.Status ?? ConnectionStatus.Connected;
 
     public bool ShowStatusDot => Subscription is not null;
@@ -117,10 +141,16 @@ public partial class NavEntry : ObservableObject
             case nameof(Subscription.IsMuted):
                 OnPropertyChanged(nameof(IsMuted));
                 OnPropertyChanged(nameof(MuteLabel));
+                OnPropertyChanged(nameof(StatusSubtitle));
                 break;
             case nameof(Subscription.Status):
                 OnPropertyChanged(nameof(Status));
                 OnPropertyChanged(nameof(StatusBrush));
+                OnPropertyChanged(nameof(StatusText));
+                OnPropertyChanged(nameof(StatusSubtitle));
+                break;
+            case nameof(Subscription.LastError):
+                OnPropertyChanged(nameof(StatusText));
                 break;
             case nameof(Subscription.Topic):
             case nameof(Subscription.Label):
@@ -135,11 +165,16 @@ public partial class NavEntry : ObservableObject
                 break;
             case nameof(Subscription.ServerUrl):
                 OnPropertyChanged(nameof(Subtitle));
+                OnPropertyChanged(nameof(StatusSubtitle));
                 break;
         }
     }
 
-    partial void OnUnreadCountChanged(int value) => OnPropertyChanged(nameof(HasUnread));
+    partial void OnUnreadCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(HasUnread));
+        OnPropertyChanged(nameof(TitleWeight));
+    }
 
     private static Color ColorFromHex(string hex)
     {

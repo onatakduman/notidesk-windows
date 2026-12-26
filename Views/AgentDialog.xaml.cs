@@ -47,7 +47,14 @@ public sealed partial class AgentDialog : ContentDialog
         if (_commit)
         {
             _commit = false;
-            await ViewModel.CommitAsync();
+            try
+            {
+                await ViewModel.CommitAsync();
+            }
+            catch (System.Exception ex)
+            {
+                Services.Log.Error("Saving the topic failed", ex);
+            }
         }
     }
 

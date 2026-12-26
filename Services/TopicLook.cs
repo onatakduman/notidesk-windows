@@ -62,9 +62,10 @@ public static class TopicLook
     public static string Letter(string? name)
     {
         var trimmed = name?.Trim();
-        return string.IsNullOrEmpty(trimmed)
-            ? "#"
-            : char.ConvertFromUtf32(char.ConvertToUtf32(trimmed, 0)).ToUpperInvariant();
+        // Rune copes with a broken surrogate pair, which ConvertToUtf32 throws on.
+        return !string.IsNullOrEmpty(trimmed) && System.Text.Rune.TryGetRuneAt(trimmed, 0, out var first)
+            ? first.ToString().ToUpperInvariant()
+            : "#";
     }
 
     /// <summary>The colour derived from a topic name when none is chosen.</summary>

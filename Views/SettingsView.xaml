@@ -73,6 +73,10 @@
                     BorderThickness="1"
                     CornerRadius="{StaticResource ControlCornerRadius}">
                     <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -89,6 +93,15 @@
                             Grid.Column="1"
                             AutomationProperties.AutomationId="NotificationsToggle"
                             IsOn="{x:Bind ViewModel.NotificationsEnabled, Mode=TwoWay}" />
+                        <StackPanel
+                            Grid.Row="1"
+                            Grid.ColumnSpan="2"
+                            Margin="0,10,0,0"
+                            Orientation="Horizontal"
+                            Spacing="8">
+                            <Button x:Uid="Settings_SendTestNotification" Command="{x:Bind ViewModel.SendTestNotificationCommand}" Content="Send test notification" />
+                            <HyperlinkButton x:Uid="Settings_OpenWindowsNotifications" Click="OpenNotificationSettings_Click" Content="Windows notification settings" />
+                        </StackPanel>
                     </Grid>
                 </Border>
 
@@ -509,7 +522,7 @@
                                         <TextBlock
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             Style="{StaticResource CaptionTextBlockStyle}"
-                                            Text="{x:Bind Status, Mode=OneWay}" />
+                                            Text="{x:Bind helpers:XamlHelpers.StatusName(Status), Mode=OneWay}" />
                                     </StackPanel>
                                     <Button
                                         x:Uid="Settings_Unsubscribe"
@@ -549,6 +562,13 @@
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Text="Saved credentials are used automatically for matching servers."
                     TextWrapping="Wrap" />
+
+                <TextBlock
+                    x:Uid="Settings_NoAccounts"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="No accounts yet."
+                    Visibility="{x:Bind helpers:XamlHelpers.CountToInvertVisibility(ViewModel.Credentials.Count), Mode=OneWay}" />
 
                 <ItemsControl ItemsSource="{x:Bind ViewModel.Credentials}">
                     <ItemsControl.ItemTemplate>
@@ -651,6 +671,7 @@
                                         <TextBlock Text="{x:Bind ViewModel.SupporterButtonText, Mode=OneWay}" />
                                     </StackPanel>
                                 </Button>
+                                <HyperlinkButton x:Uid="Settings_RestorePurchase" Command="{x:Bind ViewModel.RestoreSupporterCommand}" Content="Restore purchase" />
                                 <ProgressRing
                                     Width="18"
                                     Height="18"
@@ -666,6 +687,38 @@
                     </StackPanel>
                 </Border>
 
+                <!--  Diagnostics: a local log, shared only if the user copies it.  -->
+                <TextBlock
+                    x:Uid="Settings_Diagnostics"
+                    Margin="0,12,0,0"
+                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                    Text="Diagnostics" />
+                <Border
+                    Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource ControlCornerRadius}">
+                    <StackPanel Spacing="10">
+                        <TextBlock
+                            x:Uid="Settings_DiagnosticsDescription"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="Notidesk keeps a log of errors and crashes on this PC. It is never sent anywhere; copy it when you report a problem. It has no messages or passwords, but can contain server names."
+                            TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Uid="Settings_ReportProblem" Command="{x:Bind ViewModel.ReportProblemCommand}" Content="Report a problem…" />
+                            <Button x:Uid="Settings_CopyDiagnostics" Command="{x:Bind ViewModel.CopyDiagnosticsCommand}" Content="Copy diagnostics" />
+                            <Button x:Uid="Settings_OpenLogFolder" Command="{x:Bind ViewModel.OpenLogFolderCommand}" Content="Open log folder" />
+                        </StackPanel>
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind ViewModel.DiagnosticsStatus, Mode=OneWay}"
+                            Visibility="{x:Bind helpers:XamlHelpers.StringToVisibility(ViewModel.DiagnosticsStatus), Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
                 <TextBlock
                     Margin="4,8,0,0"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -674,6 +727,8 @@
                     <LineBreak />
                     <Run x:Uid="Settings_ADesktopClientFor" Text="A desktop client for" />
                     <Hyperlink NavigateUri="https://ntfy.sh">ntfy.sh</Hyperlink>
+                    <LineBreak />
+                    <Hyperlink NavigateUri="https://docs.ntfy.sh"><Run x:Uid="Settings_NtfyDocs" Text="ntfy documentation" /></Hyperlink>
                 </TextBlock>
             </StackPanel>
         </ScrollViewer>

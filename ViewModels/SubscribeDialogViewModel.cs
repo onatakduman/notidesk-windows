@@ -67,8 +67,13 @@ public partial class SubscribeDialogViewModel : ObservableObject
             }
             else
             {
+                // Only an account with the topic's own sign-in: picking any account on that
+                // server replaced the topic's sign-in when the user saved the dialog.
                 var idx = _creds.FindIndex(c =>
-                    ServerCredential.SameServer(c.ServerUrl, editing.ServerUrl));
+                    ServerCredential.SameServer(c.ServerUrl, editing.ServerUrl) &&
+                    (editing.AuthMode == AuthMode.None ||
+                     (c.AuthMode == editing.AuthMode && c.Token == editing.Token &&
+                      c.Username == editing.Username && c.Password == editing.Password)));
                 if (idx >= 0)
                 {
                     SelectedAccountIndex = idx + 1;
@@ -86,8 +91,22 @@ public partial class SubscribeDialogViewModel : ObservableObject
         }
         else
         {
-            // Default to the first saved account if there is one, else ntfy.sh.
-            SelectedAccountIndex = _creds.Count > 0 ? 1 : 0;
+            // Start on the default server from Settings: its saved account if there is one.
+            var server = App.Settings?.DefaultServerUrl ?? PublicServer;
+            var account = _creds.FindIndex(c => ServerCredential.SameServer(c.ServerUrl, server));
+            if (account >= 0)
+            {
+                SelectedAccountIndex = account + 1;
+            }
+            else if (ServerCredential.SameServer(server, PublicServer))
+            {
+                SelectedAccountIndex = 0;
+            }
+            else
+            {
+                SelectedAccountIndex = OtherIndex;
+                ServerUrl = server;
+            }
         }
         UpdatePreview();
     }
@@ -229,7 +248,7 @@ public partial class SubscribeDialogViewModel : ObservableObject
     private void GenerateName()
     {
         const string alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-        Span<char> chars = stackalloc char[12];
+        Span<char> chars = stackalloc char[16];
         for (var i = 0; i < chars.Length; i++)
         {
             chars[i] = alphabet[Random.Shared.Next(alphabet.Length)];
@@ -279,8 +298,7 @@ public partial class SubscribeDialogViewModel : ObservableObject
         else
         {
             server = (ServerUrl ?? string.Empty).Trim();
-            if (string.IsNullOrWhiteSpace(server) ||
-                (!server.StartsWith("http://") && !server.StartsWith("https://")))
+            if (!Uri.TryCreate(server, UriKind.Absolute, out var parsed) || !UrlLauncher.IsWeb(parsed))
             {
                 ValidationError = Loc.S("Subscribe_ErrorServerUrl");
                 return false;
@@ -289,6 +307,17 @@ public partial class SubscribeDialogViewModel : ObservableObject
             token = Token ?? string.Empty;
             user = Username ?? string.Empty;
             pass = Password ?? string.Empty;
+
+            if (authMode == AuthMode.Token && string.IsNullOrWhiteSpace(token))
+            {
+                ValidationError = Loc.S("Credential_ErrorToken");
+                return false;
+            }
+            if (authMode == AuthMode.UsernamePassword && string.IsNullOrWhiteSpace(user))
+            {
+                ValidationError = Loc.S("Credential_ErrorUsername");
+                return false;
+            }
         }
 
         if (string.IsNullOrWhiteSpace(topic))
@@ -415,7 +444,7 @@ public partial class IconChoice : ObservableObject
     [ObservableProperty]
     public partial string Letter { get; set; } = "#";
 
-    public string Name => Key is null ? Loc.S("Appearance_FirstLetter") : Key;
+    public string Name => Loc.S(Key is null ? "Appearance_FirstLetter" : "Icon_" + Key.Replace('.', '_'));
 }
 
 /// <summary>An avatar colour choice: <see cref="Hex"/> null is automatic.</summary>

@@ -12,26 +12,27 @@ namespace NtfyDesktop.Services;
 public static class Loc
 {
     private static ResourceLoader? _loader;
-    private static bool _failed;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _reported = new();
 
     /// <summary>The string for <paramref name="key"/>, or the key itself if it's missing.</summary>
     public static string S(string key)
     {
-        if (!_failed)
+        try
         {
-            try
+            _loader ??= new ResourceLoader();
+            var value = _loader.GetString(key);
+            if (!string.IsNullOrEmpty(value))
             {
-                _loader ??= new ResourceLoader();
-                var value = _loader.GetString(key);
-                if (!string.IsNullOrEmpty(value))
-                {
-                    return value;
-                }
+                return value;
             }
-            catch (Exception ex)
+        }
+        catch (Exception ex)
+        {
+            // GetString throws for a missing key. Only that text is lost: this used to
+            // switch every later text in the app to its key.
+            if (_reported.TryAdd(key, true))
             {
-                _failed = true;
-                Debug.WriteLine($"Loading string resources failed: {ex.Message}");
+                Log.Error($"No text for {key}", ex);
             }
         }
         return key;

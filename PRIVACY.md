@@ -21,6 +21,9 @@ Notidesk saves the following only on your own device, in the app's local data fo
 - The message history it has received, up to the limit you set
 - Your settings, such as appearance, notification sound and launch at login
 - Server credentials you choose to save (access tokens or usernames and passwords)
+- In Notidesk for Windows, a log of errors and crashes (Settings › Diagnostics). It can
+  contain server names but not topics, messages or credentials. The app never sends it; it
+  leaves your PC only if you copy it, for example into a problem report
 
 This data never leaves your device except as described below. Removing the app removes it.
 

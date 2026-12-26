@@ -41,8 +41,21 @@ public sealed class PersistenceService
 
     // --- Subscriptions ---
 
-    public List<Subscription> LoadSubscriptions() =>
-        ReadList<Subscription>(SubscriptionsFile);
+    public List<Subscription> LoadSubscriptions()
+    {
+        var list = ReadList<Subscription>(SubscriptionsFile);
+        foreach (var sub in list)
+        {
+            // A hand-edited or damaged file can hold explicit nulls.
+            sub.Id = string.IsNullOrEmpty(sub.Id) ? Guid.NewGuid().ToString("N") : sub.Id;
+            sub.ServerUrl ??= "https://ntfy.sh";
+            sub.Topic ??= string.Empty;
+            sub.Token ??= string.Empty;
+            sub.Username ??= string.Empty;
+            sub.Password ??= string.Empty;
+        }
+        return list;
+    }
 
     public Task SaveSubscriptionsAsync(IEnumerable<Subscription> subscriptions) =>
         WriteAsync(SubscriptionsFile, new List<Subscription>(subscriptions));
@@ -68,13 +81,15 @@ public sealed class PersistenceService
                 var settings = JsonSerializer.Deserialize<AppSettings>(json, Options);
                 if (settings is not null)
                 {
+                    Normalize(settings);
                     return settings;
                 }
             }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"LoadSettings failed: {ex.Message}");
+            Log.Error("LoadSettings failed", ex);
+            KeepUnreadableFile(SettingsFile);
         }
         return new AppSettings();
     }
@@ -83,6 +98,40 @@ public sealed class PersistenceService
         WriteAsync(SettingsFile, settings);
 
     // --- Helpers ---
+
+    private static void Normalize(AppSettings s)
+    {
+        s.Credentials ??= new();
+        s.Credentials.RemoveAll(c => c is null);
+        foreach (var c in s.Credentials)
+        {
+            c.ServerUrl ??= string.Empty;
+            c.Token ??= string.Empty;
+            c.Username ??= string.Empty;
+            c.Password ??= string.Empty;
+        }
+        s.CustomSounds ??= new();
+        s.CustomSounds.RemoveAll(c => c is null);
+        s.DefaultServerUrl = string.IsNullOrWhiteSpace(s.DefaultServerUrl) ? "https://ntfy.sh" : s.DefaultServerUrl;
+        s.Theme ??= "Default";
+        s.NotificationSound ??= "Default";
+    }
+
+    /// <summary>
+    /// The app goes on with empty data, and the next save replaces the file: keep a copy
+    /// so the user's topics or history aren't lost for good.
+    /// </summary>
+    private void KeepUnreadableFile(string fileName)
+    {
+        try
+        {
+            File.Copy(PathFor(fileName), PathFor(fileName) + ".unreadable", overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Keeping a copy of {fileName} failed", ex);
+        }
+    }
 
     private List<T> ReadList<T>(string fileName)
     {
@@ -95,13 +144,15 @@ public sealed class PersistenceService
                 var list = JsonSerializer.Deserialize<List<T>>(json, Options);
                 if (list is not null)
                 {
+                    list.RemoveAll(item => item is null);
                     return list;
                 }
             }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Read {fileName} failed: {ex.Message}");
+            Log.Error($"Read {fileName} failed", ex);
+            KeepUnreadableFile(fileName);
         }
         return new List<T>();
     }
@@ -120,7 +171,7 @@ public sealed class PersistenceService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Write {fileName} failed: {ex.Message}");
+            Log.Error($"Write {fileName} failed", ex);
         }
         finally
         {

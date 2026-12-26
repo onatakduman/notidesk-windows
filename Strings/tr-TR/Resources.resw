@@ -764,4 +764,295 @@
   <data name="Unsubscribe_Title" xml:space="preserve">
     <value>Abonelikten çık</value>
   </data>
+  <data name="Account_Token" xml:space="preserve">
+    <value>erişim anahtarı</value>
+  </data>
+  <data name="Account_User" xml:space="preserve">
+    <value>kullanıcı</value>
+  </data>
+  <data name="Account_None" xml:space="preserve">
+    <value>oturum yok</value>
+  </data>
+  <data name="Main_OneTopic" xml:space="preserve">
+    <value>1 konu</value>
+  </data>
+  <data name="Main_TopicCount" xml:space="preserve">
+    <value>{0} konu</value>
+  </data>
+  <data name="Status_Connected" xml:space="preserve">
+    <value>Bağlı</value>
+  </data>
+  <data name="Status_Connecting" xml:space="preserve">
+    <value>Bağlanıyor…</value>
+  </data>
+  <data name="Status_Disconnected" xml:space="preserve">
+    <value>Bağlı değil</value>
+  </data>
+  <data name="Status_Error" xml:space="preserve">
+    <value>Bağlantı hatası</value>
+  </data>
+  <data name="Status_ErrorDetail" xml:space="preserve">
+    <value>Bağlantı hatası: {0}</value>
+  </data>
+  <data name="Status_ConnectingTo" xml:space="preserve">
+    <value>{0} sunucusuna bağlanıyor…</value>
+  </data>
+  <data name="Status_CannotReach" xml:space="preserve">
+    <value>{0} sunucusuna ulaşılamıyor</value>
+  </data>
+  <data name="Status_Muted" xml:space="preserve">
+    <value>{0} · Sessizde</value>
+  </data>
+  <data name="TopicMenu_CopyUrl" xml:space="preserve">
+    <value>Konu adresini kopyala</value>
+  </data>
+  <data name="TopicMenu_OpenInBrowser" xml:space="preserve">
+    <value>Tarayıcıda aç</value>
+  </data>
+  <data name="Tray_NoMessages" xml:space="preserve">
+    <value>Henüz bildirim yok</value>
+  </data>
+  <data name="Tray_ShowNotifications" xml:space="preserve">
+    <value>Bildirimleri göster</value>
+  </data>
+  <data name="Toast_NewMessage" xml:space="preserve">
+    <value>Yeni mesaj</value>
+  </data>
+  <data name="Toast_TestTitle" xml:space="preserve">
+    <value>Bildirimler çalışıyor</value>
+  </data>
+  <data name="Toast_TestBody" xml:space="preserve">
+    <value>Konularınızdan gelen mesajlar böyle görünecek.</value>
+  </data>
+  <data name="Common_Close" xml:space="preserve">
+    <value>Kapat</value>
+  </data>
+  <data name="Send_ErrorFileMissing" xml:space="preserve">
+    <value>"{0}" dosyası bulunamadı.</value>
+  </data>
+  <data name="Credential_ErrorDuplicate" xml:space="preserve">
+    <value>Bu hesap zaten kayıtlı.</value>
+  </data>
+  <data name="Supporter_NothingToRestore" xml:space="preserve">
+    <value>Store'da oturum açık olan Microsoft hesabında önceki bir satın alma bulunamadı.</value>
+  </data>
+  <data name="SendDlg_IconURL.Header" xml:space="preserve">
+    <value>Simge adresi</value>
+  </data>
+  <data name="SendDlg_IconURL.PlaceholderText" xml:space="preserve">
+    <value>PNG veya JPEG</value>
+  </data>
+  <data name="SendDlg_Actions.Header" xml:space="preserve">
+    <value>Eylem düğmeleri (en fazla üç tane, ; ile ayırın)</value>
+  </data>
+  <data name="SendDlg_Actions.PlaceholderText" xml:space="preserve">
+    <value>view, Siteyi aç, https://example.com</value>
+  </data>
+  <data name="Settings_SendTestNotification.Content" xml:space="preserve">
+    <value>Test bildirimi gönder</value>
+  </data>
+  <data name="Settings_OpenWindowsNotifications.Content" xml:space="preserve">
+    <value>Windows bildirim ayarları</value>
+  </data>
+  <data name="Settings_NoAccounts.Text" xml:space="preserve">
+    <value>Henüz hesap yok.</value>
+  </data>
+  <data name="Settings_RestorePurchase.Content" xml:space="preserve">
+    <value>Satın almayı geri yükle</value>
+  </data>
+  <data name="Settings_Diagnostics.Text" xml:space="preserve">
+    <value>Tanılama</value>
+  </data>
+  <data name="Settings_DiagnosticsDescription.Text" xml:space="preserve">
+    <value>Notidesk, hataların ve çökmelerin günlüğünü bu bilgisayarda tutar. Günlük hiçbir yere gönderilmez; sorun bildirirken siz kopyalarsınız. Mesajlarınızı ve parolalarınızı içermez, ancak sunucu adları içerebilir.</value>
+  </data>
+  <data name="Settings_ReportProblem.Content" xml:space="preserve">
+    <value>Sorun bildir…</value>
+  </data>
+  <data name="Settings_CopyDiagnostics.Content" xml:space="preserve">
+    <value>Tanılama bilgisini kopyala</value>
+  </data>
+  <data name="Settings_OpenLogFolder.Content" xml:space="preserve">
+    <value>Günlük klasörünü aç</value>
+  </data>
+  <data name="Settings_NtfyDocs.Text" xml:space="preserve">
+    <value>ntfy belgeleri</value>
+  </data>
+  <data name="Icon_bell_fill" xml:space="preserve">
+    <value>Zil</value>
+  </data>
+  <data name="Icon_exclamationmark_triangle_fill" xml:space="preserve">
+    <value>Uyarı</value>
+  </data>
+  <data name="Icon_server_rack" xml:space="preserve">
+    <value>Sunucu</value>
+  </data>
+  <data name="Icon_externaldrive_fill" xml:space="preserve">
+    <value>Disk</value>
+  </data>
+  <data name="Icon_cpu" xml:space="preserve">
+    <value>İşlemci</value>
+  </data>
+  <data name="Icon_network" xml:space="preserve">
+    <value>Ağ</value>
+  </data>
+  <data name="Icon_lock_fill" xml:space="preserve">
+    <value>Kilit</value>
+  </data>
+  <data name="Icon_house_fill" xml:space="preserve">
+    <value>Ev</value>
+  </data>
+  <data name="Icon_cart_fill" xml:space="preserve">
+    <value>Sepet</value>
+  </data>
+  <data name="Icon_envelope_fill" xml:space="preserve">
+    <value>Posta</value>
+  </data>
+  <data name="Icon_calendar" xml:space="preserve">
+    <value>Takvim</value>
+  </data>
+  <data name="Icon_chart_bar_fill" xml:space="preserve">
+    <value>Grafik</value>
+  </data>
+  <data name="Icon_hammer_fill" xml:space="preserve">
+    <value>Araçlar</value>
+  </data>
+  <data name="Icon_gearshape_fill" xml:space="preserve">
+    <value>Dişli</value>
+  </data>
+  <data name="Icon_bolt_fill" xml:space="preserve">
+    <value>Şimşek</value>
+  </data>
+  <data name="Icon_leaf_fill" xml:space="preserve">
+    <value>Yaprak</value>
+  </data>
+  <data name="Icon_heart_fill" xml:space="preserve">
+    <value>Kalp</value>
+  </data>
+  <data name="Icon_star_fill" xml:space="preserve">
+    <value>Yıldız</value>
+  </data>
+  <data name="Icon_camera_fill" xml:space="preserve">
+    <value>Kamera</value>
+  </data>
+  <data name="Icon_doc_text_fill" xml:space="preserve">
+    <value>Belge</value>
+  </data>
+  <data name="Icon_terminal_fill" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="Icon_cloud_fill" xml:space="preserve">
+    <value>Bulut</value>
+  </data>
+  <data name="Icon_dollarsign_circle_fill" xml:space="preserve">
+    <value>Para</value>
+  </data>
+  <data name="Icon_person_fill" xml:space="preserve">
+    <value>Kişi</value>
+  </data>
+  <data name="Msg_Attachment" xml:space="preserve">
+    <value>Ek</value>
+  </data>
+  <data name="Msg_AvailableUntil" xml:space="preserve">
+    <value>{0} tarihine kadar indirilebilir</value>
+  </data>
+  <data name="Msg_CopyLink" xml:space="preserve">
+    <value>Bağlantıyı kopyala</value>
+  </data>
+  <data name="Msg_CopyMessage" xml:space="preserve">
+    <value>Mesajı kopyala</value>
+  </data>
+  <data name="Msg_CopySelection" xml:space="preserve">
+    <value>Seçimi kopyala</value>
+  </data>
+  <data name="Msg_CopyTitle" xml:space="preserve">
+    <value>Başlığı kopyala</value>
+  </data>
+  <data name="Msg_Delete" xml:space="preserve">
+    <value>Sil</value>
+  </data>
+  <data name="Msg_OpenAttachment" xml:space="preserve">
+    <value>Eki aç</value>
+  </data>
+  <data name="Msg_OpenLink" xml:space="preserve">
+    <value>Bağlantıyı aç</value>
+  </data>
+  <data name="Msg_PriorityDefault" xml:space="preserve">
+    <value>Varsayılan</value>
+  </data>
+  <data name="Msg_PriorityHigh" xml:space="preserve">
+    <value>Yüksek</value>
+  </data>
+  <data name="Msg_PriorityLow" xml:space="preserve">
+    <value>Düşük</value>
+  </data>
+  <data name="Msg_PriorityMax" xml:space="preserve">
+    <value>En yüksek</value>
+  </data>
+  <data name="Msg_PriorityMin" xml:space="preserve">
+    <value>En düşük</value>
+  </data>
+  <data name="Msg_PriorityTooltip" xml:space="preserve">
+    <value>Öncelik: {0}</value>
+  </data>
+  <data name="Msg_SaveFailed" xml:space="preserve">
+    <value>Dosya kaydedilemedi: {0}</value>
+  </data>
+  <data name="Msg_SaveFileType" xml:space="preserve">
+    <value>Dosya</value>
+  </data>
+  <data name="Msg_SaveHttpError" xml:space="preserve">
+    <value>Sunucu HTTP {0} yanıtını verdi.</value>
+  </data>
+  <data name="Msg_SaveTimeout" xml:space="preserve">
+    <value>Sunucu yanıt vermeyi bıraktı.</value>
+  </data>
+  <data name="Msg_Today" xml:space="preserve">
+    <value>Bugün</value>
+  </data>
+  <data name="Msg_Yesterday" xml:space="preserve">
+    <value>Dün</value>
+  </data>
+  <data name="MsgAttachmentExpired.Text" xml:space="preserve">
+    <value>Süresi doldu</value>
+  </data>
+  <data name="MsgAttachmentOpen.Content" xml:space="preserve">
+    <value>Aç</value>
+  </data>
+  <data name="MsgAttachmentSave.Text" xml:space="preserve">
+    <value>Kaydet…</value>
+  </data>
+  <data name="MsgCopyButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Mesajı kopyala</value>
+  </data>
+  <data name="MsgCopyButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Mesajı kopyala</value>
+  </data>
+  <data name="MsgDeleteButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Sil</value>
+  </data>
+  <data name="MsgDeleteButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sil</value>
+  </data>
+  <data name="MsgEmptyAllText.Text" xml:space="preserve">
+    <value>Tüm konularınıza gelen mesajlar burada görünür.</value>
+  </data>
+  <data name="MsgEmptyAllTitle.Text" xml:space="preserve">
+    <value>Henüz bildirim yok</value>
+  </data>
+  <data name="MsgEmptyPublish.Text" xml:space="preserve">
+    <value>Bildirim yayımla…</value>
+  </data>
+  <data name="MsgOpenImage.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Görseli aç</value>
+  </data>
+  <data name="MsgOpenImage.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Görseli aç</value>
+  </data>
+  <data name="MsgTopicMenu.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Konu seçenekleri</value>
+  </data>
+  <data name="MsgTopicMenu.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Konu seçenekleri</value>
+  </data>
 </root>

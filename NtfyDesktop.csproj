@@ -21,6 +21,12 @@
     <LangVersion>preview</LangVersion>
     <!-- Program.cs provides Main (single-instance redirection). -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!--
+      Release packages carry their own .NET runtime. The Store installs the Windows App
+      Runtime with the app but not .NET, so without this the app only starts on PCs that
+      already have .NET 9.
+    -->
+    <SelfContained Condition="'$(Configuration)' == 'Release'">true</SelfContained>
   </PropertyGroup>
 
   <ItemGroup>
@@ -69,6 +75,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.1839" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="System.Diagnostics.EventLog" Version="9.0.4" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="0.4.0" />
   </ItemGroup>
 

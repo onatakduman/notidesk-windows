@@ -74,6 +74,16 @@
                         ToolTipService.ToolTip="Clear all notifications shown here">
                         <FontIcon FontSize="16" Glyph="&#xE74D;" />
                     </Button>
+                    <Button
+                        x:Uid="MsgTopicMenu"
+                        AutomationProperties.AutomationId="TopicMenuButton"
+                        AutomationProperties.Name="Topic options"
+                        Click="TopicMenu_Click"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        ToolTipService.ToolTip="Topic options"
+                        Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.CanActOnTopic), Mode=OneWay}">
+                        <FontIcon FontSize="16" Glyph="&#xE712;" />
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
@@ -139,13 +149,39 @@
                     TextWrapping="Wrap" />
             </StackPanel>
 
+            <!--  "All notifications" with nothing in it  -->
+            <StackPanel
+                MaxWidth="420"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="8"
+                Visibility="{x:Bind helpers:FeedHelpers.EmptyAllVisibility(ViewModel.ShowEmptyTopic, ViewModel.IsAllSelected), Mode=OneWay}">
+                <FontIcon
+                    HorizontalAlignment="Center"
+                    FontSize="48"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Glyph="&#xE7E7;" />
+                <TextBlock
+                    x:Uid="MsgEmptyAllTitle"
+                    HorizontalAlignment="Center"
+                    Style="{StaticResource SubtitleTextBlockStyle}"
+                    Text="No notifications yet" />
+                <TextBlock
+                    x:Uid="MsgEmptyAllText"
+                    HorizontalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="Messages from all your topics will appear here."
+                    TextAlignment="Center"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+
             <!--  Subscribed but no messages for this topic  -->
             <StackPanel
                 MaxWidth="540"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Spacing="12"
-                Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.ShowEmptyTopic), Mode=OneWay}">
+                Visibility="{x:Bind helpers:FeedHelpers.EmptyTopicVisibility(ViewModel.ShowEmptyTopic, ViewModel.IsAllSelected), Mode=OneWay}">
                 <FontIcon
                     HorizontalAlignment="Center"
                     FontSize="48"
@@ -191,6 +227,16 @@
                         </Button>
                     </Grid>
                 </Border>
+                <Button
+                    HorizontalAlignment="Center"
+                    AutomationProperties.AutomationId="EmptyPublishButton"
+                    Click="EmptyPublish_Click"
+                    Style="{StaticResource AccentButtonStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE724;" />
+                        <TextBlock x:Uid="MsgEmptyPublish" Text="Publish a notification…" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
 
             <!--  Message feed (order: Settings › Message order)  -->
@@ -209,156 +255,251 @@
                     </Style>
                 </ListView.ItemContainerStyle>
                 <ListView.ItemTemplate>
+                    <!--
+                        Every value here comes from whoever published the message. The body
+                        and the attachment are filled in code from the DataContext.
+                    -->
                     <DataTemplate x:DataType="models:NtfyMessage">
-                        <Border
-                            Padding="16"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            BorderThickness="1"
-                            CornerRadius="{StaticResource OverlayCornerRadius}">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <!--  Day label above the first message of each day  -->
+                            <Border
+                                Margin="0,4,0,12"
+                                Padding="12,3"
+                                HorizontalAlignment="Center"
+                                Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                CornerRadius="10"
+                                Visibility="{x:Bind helpers:XamlHelpers.StringToVisibility(DayHeader), Mode=OneWay}">
+                                <TextBlock
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="{x:Bind DayHeader, Mode=OneWay}" />
+                            </Border>
 
-                                <!--  Icon  -->
-                                <Image
-                                    Grid.Column="0"
-                                    Width="36"
-                                    Height="36"
-                                    VerticalAlignment="Top"
-                                    Source="{x:Bind helpers:XamlHelpers.MessageImage(ServerUrl, Topic, IconUri)}"
-                                    Stretch="UniformToFill"
-                                    Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasIcon)}" />
-
-                                <StackPanel Grid.Column="1" Spacing="6">
+                            <Grid>
+                                <Border
+                                    Padding="16,12"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource OverlayCornerRadius}"
+                                    Loaded="Card_Loaded">
                                     <Grid ColumnSpacing="12">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock
+
+                                        <!--  Icon  -->
+                                        <Image
                                             Grid.Column="0"
-                                            VerticalAlignment="Center"
-                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            Text="{x:Bind TimeDisplay}" />
-                                        <Button
-                                            x:Uid="Topic_Delete"
-                                            Grid.Column="1"
-                                            Width="30"
-                                            Height="30"
-                                            Padding="0"
-                                            Click="DeleteMessage_Click"
-                                            Style="{StaticResource SubtleButtonStyle}"
-                                            ToolTipService.ToolTip="Delete">
-                                            <FontIcon FontSize="13" Glyph="&#xE711;" />
-                                        </Button>
-                                    </Grid>
+                                            Width="36"
+                                            Height="36"
+                                            VerticalAlignment="Top"
+                                            Source="{x:Bind helpers:FeedHelpers.Icon(ServerUrl, Topic, IconUri)}"
+                                            Stretch="UniformToFill"
+                                            Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasIcon)}" />
 
-                                    <TextBlock
-                                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                                        Text="{x:Bind Title}"
-                                        TextWrapping="Wrap"
-                                        Visibility="{x:Bind helpers:XamlHelpers.StringToVisibility(Title)}" />
+                                        <StackPanel Grid.Column="1" Spacing="6">
+                                            <!--  Topic and title; priority, time and buttons  -->
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
 
-                                    <!--  Plain body  -->
-                                    <TextBlock
-                                        IsTextSelectionEnabled="True"
-                                        Text="{x:Bind DisplayBody}"
-                                        TextWrapping="Wrap"
-                                        Visibility="{x:Bind helpers:XamlHelpers.InvertBoolToVisibility(IsMarkdown)}" />
-                                    <!--  Markdown body (rendered in code-behind)  -->
-                                    <TextBlock
-                                        IsTextSelectionEnabled="True"
-                                        Loaded="MarkdownBody_Loaded"
-                                        TextWrapping="Wrap"
-                                        Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(IsMarkdown)}" />
-
-                                    <!--  Image attachment  -->
-                                    <Image
-                                        MaxHeight="240"
-                                        HorizontalAlignment="Left"
-                                        Source="{x:Bind helpers:XamlHelpers.MessageImage(ServerUrl, Topic, AttachmentUri)}"
-                                        Stretch="Uniform"
-                                        Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasImageAttachment)}" />
-                                    <!--  Non-image attachment  -->
-                                    <HyperlinkButton
-                                        Padding="0"
-                                        Click="Attachment_Click"
-                                        Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasNonImageAttachment)}">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon FontSize="14" Glyph="&#xE723;" />
-                                            <TextBlock Text="{x:Bind AttachmentLabel}" />
-                                        </StackPanel>
-                                    </HyperlinkButton>
-
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <!--  Which topic the message is from (All view only)  -->
-                                        <StackPanel
-                                            VerticalAlignment="Center"
-                                            Orientation="Horizontal"
-                                            Spacing="6"
-                                            Visibility="{x:Bind helpers:XamlHelpers.TopicChipVisibility(ServerUrl, Topic)}">
-                                            <Grid
-                                                Width="18"
-                                                Height="18"
-                                                Background="{x:Bind helpers:XamlHelpers.TopicBrush(ServerUrl, Topic)}"
-                                                CornerRadius="9">
-                                                <TextBlock
-                                                    HorizontalAlignment="Center"
+                                                <StackPanel
+                                                    Grid.Column="0"
                                                     VerticalAlignment="Center"
-                                                    FontSize="10"
-                                                    FontWeight="SemiBold"
-                                                    Foreground="White"
-                                                    Text="{x:Bind helpers:XamlHelpers.TopicLetter(ServerUrl, Topic)}"
-                                                    Visibility="{x:Bind helpers:XamlHelpers.TopicLetterVisibility(ServerUrl, Topic)}" />
-                                                <FontIcon
-                                                    FontSize="10"
-                                                    Foreground="White"
-                                                    Glyph="{x:Bind helpers:XamlHelpers.TopicGlyph(ServerUrl, Topic)}"
-                                                    Visibility="{x:Bind helpers:XamlHelpers.TopicGlyphVisibility(ServerUrl, Topic)}" />
+                                                    Spacing="4">
+                                                    <!--  Which topic the message is from (All view only)  -->
+                                                    <StackPanel
+                                                        Orientation="Horizontal"
+                                                        Spacing="6"
+                                                        Visibility="{x:Bind helpers:XamlHelpers.TopicChipVisibility(ServerUrl, Topic)}">
+                                                        <Grid
+                                                            Width="18"
+                                                            Height="18"
+                                                            Background="{x:Bind helpers:XamlHelpers.TopicBrush(ServerUrl, Topic)}"
+                                                            CornerRadius="9">
+                                                            <TextBlock
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="10"
+                                                                FontWeight="SemiBold"
+                                                                Foreground="White"
+                                                                Text="{x:Bind helpers:XamlHelpers.TopicLetter(ServerUrl, Topic)}"
+                                                                Visibility="{x:Bind helpers:XamlHelpers.TopicLetterVisibility(ServerUrl, Topic)}" />
+                                                            <FontIcon
+                                                                FontSize="10"
+                                                                Foreground="White"
+                                                                Glyph="{x:Bind helpers:XamlHelpers.TopicGlyph(ServerUrl, Topic)}"
+                                                                Visibility="{x:Bind helpers:XamlHelpers.TopicGlyphVisibility(ServerUrl, Topic)}" />
+                                                        </Grid>
+                                                        <TextBlock
+                                                            VerticalAlignment="Center"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{x:Bind helpers:XamlHelpers.TopicBrush(ServerUrl, Topic)}"
+                                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                                            Text="{x:Bind helpers:XamlHelpers.TopicName(ServerUrl, Topic)}" />
+                                                    </StackPanel>
+
+                                                    <TextBlock
+                                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                        Text="{x:Bind TitleLine}"
+                                                        TextWrapping="Wrap"
+                                                        Visibility="{x:Bind helpers:XamlHelpers.StringToVisibility(TitleLine)}" />
+                                                </StackPanel>
+
+                                                <!--  Priority badge (not for the default priority)  -->
+                                                <Border
+                                                    Grid.Column="1"
+                                                    Margin="0,5,0,0"
+                                                    Padding="7,2"
+                                                    VerticalAlignment="Top"
+                                                    Background="{x:Bind helpers:FeedHelpers.PriorityTint(Priority)}"
+                                                    CornerRadius="9"
+                                                    ToolTipService.ToolTip="{x:Bind helpers:FeedHelpers.PriorityTooltip(PriorityLabel)}"
+                                                    Visibility="{x:Bind helpers:FeedHelpers.PriorityVisibility(Priority)}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                                        <FontIcon
+                                                            VerticalAlignment="Center"
+                                                            FontSize="10"
+                                                            Foreground="{x:Bind helpers:FeedHelpers.PriorityBrush(Priority)}"
+                                                            Glyph="{x:Bind helpers:FeedHelpers.PriorityGlyph(Priority)}" />
+                                                        <TextBlock
+                                                            VerticalAlignment="Center"
+                                                            FontSize="11"
+                                                            FontWeight="SemiBold"
+                                                            Text="{x:Bind PriorityLabel}" />
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <TextBlock
+                                                    Grid.Column="2"
+                                                    Margin="0,7,0,0"
+                                                    VerticalAlignment="Top"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                    Text="{x:Bind TimeDisplay}"
+                                                    ToolTipService.ToolTip="{x:Bind FullTimeDisplay}" />
+
+                                                <StackPanel
+                                                    Grid.Column="3"
+                                                    VerticalAlignment="Top"
+                                                    Orientation="Horizontal">
+                                                    <Button
+                                                        x:Uid="MsgCopyButton"
+                                                        Width="30"
+                                                        Height="30"
+                                                        Padding="0"
+                                                        AutomationProperties.Name="Copy message"
+                                                        Click="CopyMessage_Click"
+                                                        Style="{StaticResource SubtleButtonStyle}"
+                                                        ToolTipService.ToolTip="Copy message">
+                                                        <FontIcon FontSize="13" Glyph="&#xE8C8;" />
+                                                    </Button>
+                                                    <Button
+                                                        x:Uid="MsgDeleteButton"
+                                                        Width="30"
+                                                        Height="30"
+                                                        Padding="0"
+                                                        AutomationProperties.Name="Delete"
+                                                        Click="DeleteMessage_Click"
+                                                        Style="{StaticResource SubtleButtonStyle}"
+                                                        ToolTipService.ToolTip="Delete">
+                                                        <FontIcon FontSize="13" Glyph="&#xE711;" />
+                                                    </Button>
+                                                </StackPanel>
                                             </Grid>
-                                            <TextBlock
-                                                VerticalAlignment="Center"
-                                                FontWeight="SemiBold"
-                                                Foreground="{x:Bind helpers:XamlHelpers.TopicBrush(ServerUrl, Topic)}"
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                Text="{x:Bind helpers:XamlHelpers.TopicName(ServerUrl, Topic)}" />
+
+                                            <!--  Plain or Markdown body  -->
+                                            <helpers:MessageBody />
+
+                                            <!--  Tags that aren't emoji  -->
+                                            <ItemsControl
+                                                IsTabStop="False"
+                                                ItemsSource="{x:Bind TextTags}"
+                                                Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasTextTags)}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <helpers:FlowPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="x:String">
+                                                        <Border
+                                                            Padding="8,2"
+                                                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                                            CornerRadius="9">
+                                                            <TextBlock
+                                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                                Text="{x:Bind}"
+                                                                TextTrimming="CharacterEllipsis"
+                                                                TextWrapping="NoWrap" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <!--  Image preview or file card  -->
+                                            <helpers:AttachmentView Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasAttachment)}" />
+
+                                            <!--
+                                                Click link. Opened in code: NavigateUri would hand any
+                                                scheme to Windows.
+                                            -->
+                                            <HyperlinkButton
+                                                Padding="0"
+                                                Click="ClickLink_Click"
+                                                ToolTipService.ToolTip="{x:Bind ClickUrl}"
+                                                Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasClick)}">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon FontSize="12" Glyph="&#xE8A7;" />
+                                                    <TextBlock
+                                                        MaxWidth="420"
+                                                        Text="{x:Bind ClickLabel}"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </HyperlinkButton>
+
+                                            <!--  Action buttons  -->
+                                            <ItemsControl
+                                                IsTabStop="False"
+                                                ItemsSource="{x:Bind VisibleActions}"
+                                                Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasVisibleActions)}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <helpers:FlowPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="models:NtfyAction">
+                                                        <Button Click="Action_Click" ToolTipService.ToolTip="{x:Bind Tooltip}">
+                                                            <TextBlock
+                                                                MaxWidth="280"
+                                                                Text="{x:Bind DisplayLabel}"
+                                                                TextTrimming="CharacterEllipsis" />
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
-                                        <TextBlock
-                                            VerticalAlignment="Center"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            Text="{x:Bind TagsDisplay}"
-                                            Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasTags)}" />
-                                    </StackPanel>
+                                    </Grid>
+                                </Border>
 
-                                    <!--  Action buttons  -->
-                                    <ItemsControl
-                                        ItemsSource="{x:Bind Actions}"
-                                        Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasActions)}">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Orientation="Horizontal" Spacing="8" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="models:NtfyAction">
-                                                <Button Click="Action_Click" Content="{x:Bind Label}" />
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-
-                                    <HyperlinkButton
-                                        Padding="0"
-                                        Content="{x:Bind Click}"
-                                        NavigateUri="{x:Bind ClickUri}"
-                                        Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasClick)}" />
-                                </StackPanel>
+                                <!--  Coloured outline for high and max priority  -->
+                                <Border
+                                    BorderBrush="{x:Bind helpers:FeedHelpers.PriorityBorderBrush(Priority)}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource OverlayCornerRadius}"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind helpers:FeedHelpers.PriorityBorderVisibility(Priority)}" />
                             </Grid>
-                        </Border>
+                        </StackPanel>
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
@@ -372,6 +513,13 @@
             BorderThickness="0,1,0,0"
             Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.CanActOnTopic), Mode=OneWay}">
             <StackPanel Spacing="8">
+                <InfoBar
+                    AutomationProperties.AutomationId="ComposeError"
+                    Closed="ComposeError_Closed"
+                    IsClosable="True"
+                    IsOpen="{x:Bind helpers:XamlHelpers.StringToBool(ViewModel.ComposeError), Mode=OneWay}"
+                    Message="{x:Bind ViewModel.ComposeError, Mode=OneWay}"
+                    Severity="Error" />
                 <Grid
                     ColumnSpacing="8"
                     Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.ComposeExpanded), Mode=OneWay}">
@@ -411,6 +559,7 @@
                     <ToggleButton
                         x:Uid="Topic_MoreOptions"
                         Grid.Column="0"
+                        VerticalAlignment="Bottom"
                         IsChecked="{x:Bind ViewModel.ComposeExpanded, Mode=TwoWay}"
                         ToolTipService.ToolTip="More options">
                         <FontIcon FontSize="14" Glyph="&#xE70E;" />
@@ -419,18 +568,34 @@
                         x:Uid="Topic_TypeAMessageHere"
                         Grid.Column="1"
                         x:Name="ComposeBox"
+                        MaxHeight="112"
+                        AcceptsReturn="True"
                         AutomationProperties.AutomationId="ComposeBox"
-                        KeyDown="ComposeBox_KeyDown"
                         PlaceholderText="Type a message here"
-                        Text="{x:Bind ViewModel.ComposeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        PreviewKeyDown="ComposeBox_PreviewKeyDown"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                        Text="{x:Bind ViewModel.ComposeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        TextWrapping="Wrap" />
                     <Button
                         x:Uid="Topic_Send"
                         Grid.Column="2"
+                        VerticalAlignment="Bottom"
                         AutomationProperties.AutomationId="ComposeSend"
-                        Command="{x:Bind ViewModel.SendComposeCommand}"
+                        Click="Send_Click"
+                        IsEnabled="{x:Bind helpers:XamlHelpers.Negate(ViewModel.IsComposing), Mode=OneWay}"
                         Style="{StaticResource AccentButtonStyle}"
                         ToolTipService.ToolTip="Send">
-                        <FontIcon FontSize="14" Glyph="&#xE724;" />
+                        <Grid>
+                            <FontIcon
+                                FontSize="14"
+                                Glyph="&#xE724;"
+                                Visibility="{x:Bind helpers:XamlHelpers.InvertBoolToVisibility(ViewModel.IsComposing), Mode=OneWay}" />
+                            <ProgressRing
+                                Width="16"
+                                Height="16"
+                                IsActive="{x:Bind ViewModel.IsComposing, Mode=OneWay}"
+                                Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.IsComposing), Mode=OneWay}" />
+                        </Grid>
                     </Button>
                 </Grid>
             </StackPanel>

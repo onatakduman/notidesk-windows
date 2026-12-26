@@ -71,6 +71,13 @@ public partial class SendDialogViewModel : ObservableObject
     public partial string ClickUrl { get; set; } = string.Empty;
 
     [ObservableProperty]
+    public partial string IconUrl { get; set; } = string.Empty;
+
+    /// <summary>Up to three action buttons in ntfy's short format, separated by ";".</summary>
+    [ObservableProperty]
+    public partial string Actions { get; set; } = string.Empty;
+
+    [ObservableProperty]
     public partial string AttachUrl { get; set; } = string.Empty;
 
     [ObservableProperty]
@@ -88,6 +95,9 @@ public partial class SendDialogViewModel : ObservableObject
     [ObservableProperty]
     public partial bool PublishAnother { get; set; }
 
+    /// <summary>A link is ignored once a file is chosen: ntfy takes one attachment.</summary>
+    public bool CanAttachUrl => !HasLocalFile;
+
     public bool HasLocalFile => !string.IsNullOrWhiteSpace(LocalFilePath);
 
     public string LocalFileName => HasLocalFile ? Path.GetFileName(LocalFilePath) : string.Empty;
@@ -95,6 +105,7 @@ public partial class SendDialogViewModel : ObservableObject
     partial void OnLocalFilePathChanged(string value)
     {
         OnPropertyChanged(nameof(HasLocalFile));
+        OnPropertyChanged(nameof(CanAttachUrl));
         OnPropertyChanged(nameof(LocalFileName));
     }
 
@@ -104,9 +115,13 @@ public partial class SendDialogViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
 
-    public bool HasError => !string.IsNullOrWhiteSpace(StatusMessage);
+    public bool HasStatus => !string.IsNullOrWhiteSpace(StatusMessage);
 
-    partial void OnStatusMessageChanged(string? value) => OnPropertyChanged(nameof(HasError));
+    /// <summary>Whether <see cref="StatusMessage"/> is a problem or "published".</summary>
+    [ObservableProperty]
+    public partial bool StatusIsError { get; set; } = true;
+
+    partial void OnStatusMessageChanged(string? value) => OnPropertyChanged(nameof(HasStatus));
 
     public void ClearLocalFile() => LocalFilePath = string.Empty;
 
@@ -116,11 +131,26 @@ public partial class SendDialogViewModel : ObservableObject
     /// </summary>
     public async Task<bool> PublishAsync()
     {
+        if (IsBusy)
+        {
+            return false;
+        }
         StatusMessage = null;
+        StatusIsError = true;
 
         if (string.IsNullOrWhiteSpace(ServerUrl) || string.IsNullOrWhiteSpace(Topic))
         {
             StatusMessage = Loc.S("Send_ErrorRequired");
+            return false;
+        }
+        if (!System.Uri.TryCreate(ServerUrl.Trim(), System.UriKind.Absolute, out var parsed) || !UrlLauncher.IsWeb(parsed))
+        {
+            StatusMessage = Loc.S("Subscribe_ErrorServerUrl");
+            return false;
+        }
+        if (HasLocalFile && !File.Exists(LocalFilePath))
+        {
+            StatusMessage = Loc.F("Send_ErrorFileMissing", LocalFileName);
             return false;
         }
 
@@ -142,11 +172,13 @@ public partial class SendDialogViewModel : ObservableObject
                 Tags = string.IsNullOrWhiteSpace(Tags) ? null : Tags.Trim(),
                 Markdown = Markdown,
                 Click = string.IsNullOrWhiteSpace(ClickUrl) ? null : ClickUrl.Trim(),
-                AttachUrl = string.IsNullOrWhiteSpace(AttachUrl) ? null : AttachUrl.Trim(),
+                AttachUrl = HasLocalFile || string.IsNullOrWhiteSpace(AttachUrl) ? null : AttachUrl.Trim(),
                 Filename = string.IsNullOrWhiteSpace(AttachFilename) ? null : AttachFilename.Trim(),
                 LocalFilePath = string.IsNullOrWhiteSpace(LocalFilePath) ? null : LocalFilePath,
                 Email = string.IsNullOrWhiteSpace(Email) ? null : Email.Trim(),
                 Delay = string.IsNullOrWhiteSpace(Delay) ? null : Delay.Trim(),
+                Icon = string.IsNullOrWhiteSpace(IconUrl) ? null : IconUrl.Trim(),
+                Actions = string.IsNullOrWhiteSpace(Actions) ? null : Actions.Trim(),
                 AuthMode = match?.AuthMode ?? AuthMode.None,
                 Token = match?.Token,
                 Username = match?.Username,
@@ -164,6 +196,8 @@ public partial class SendDialogViewModel : ObservableObject
                 // Keep the dialog open; clear the per-message fields.
                 MessageText = string.Empty;
                 Title = string.Empty;
+                LocalFilePath = string.Empty;
+                StatusIsError = false;
                 StatusMessage = Loc.F("Send_Published", topic);
                 return false;
             }

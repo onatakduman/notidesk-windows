@@ -1,114 +1,183 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Text.RegularExpressions;
-using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
+using NtfyDesktop.Services;
 
 namespace NtfyDesktop.Views;
 
 /// <summary>
-/// A small, dependency-free Markdown-to-inlines renderer covering the common
-/// inline cases ntfy messages use: bold (**), italic (*/_), inline code (`),
-/// links [text](url), and line breaks. Anything else renders as plain text.
+/// Shows a message body in a RichTextBlock: Markdown (see <see cref="MarkdownParser"/>)
+/// or plain text, with web addresses clickable in both. One RichTextBlock per message,
+/// so the user can select across paragraphs. Never throws.
 /// </summary>
 public static class MarkdownRenderer
 {
-    // Order matters: links first, then bold, then italic, then code.
-    private static readonly Regex Token = new(
-        @"(?<link>\[(?<text>[^\]]+)\]\((?<url>[^)]+)\))" +
-        @"|(?<bold>\*\*(?<b>[^*]+)\*\*)" +
-        @"|(?<code>`(?<c>[^`]+)`)" +
-        @"|(?<italic>(?<![\*_])[\*_](?<i>[^\*_]+)[\*_](?![\*_]))",
-        RegexOptions.Compiled);
+    /// <summary>Longer bodies are cut on the card ("Copy message" still copies everything).</summary>
+    private const int MaxLength = 20_000;
 
-    /// <summary>Renders <paramref name="markdown"/> into the TextBlock's Inlines.</summary>
-    public static void Render(TextBlock target, string? markdown)
+    /// <param name="secondary">Brush for list markers, quotes and rules; null keeps the text colour.</param>
+    public static void Render(RichTextBlock target, string? body, bool markdown, Brush? secondary)
     {
-        target.Inlines.Clear();
-        if (string.IsNullOrEmpty(markdown))
+        try
         {
-            return;
-        }
-
-        var lines = markdown.Replace("\r\n", "\n").Split('\n');
-        for (var li = 0; li < lines.Length; li++)
-        {
-            // Strip leading heading/list markers but keep the text emphasized.
-            var line = lines[li];
-            var bold = false;
-            var trimmed = line.TrimStart();
-            if (trimmed.StartsWith("# ") || trimmed.StartsWith("## ") || trimmed.StartsWith("### "))
+            target.Blocks.Clear();
+            var text = MarkdownParser.Clean(body, MaxLength);
+            if (markdown)
             {
-                line = trimmed.TrimStart('#', ' ');
-                bold = true;
-            }
-            else if (trimmed.StartsWith("- ") || trimmed.StartsWith("* "))
-            {
-                line = "• " + trimmed.Substring(2);
-            }
-
-            foreach (var inline in ParseInline(line, bold))
-            {
-                target.Inlines.Add(inline);
-            }
-
-            if (li < lines.Length - 1)
-            {
-                target.Inlines.Add(new LineBreak());
-            }
-        }
-    }
-
-    private static IEnumerable<Inline> ParseInline(string text, bool boldLine)
-    {
-        var result = new List<Inline>();
-        var pos = 0;
-        foreach (Match m in Token.Matches(text))
-        {
-            if (m.Index > pos)
-            {
-                result.Add(Run(text.Substring(pos, m.Index - pos), boldLine));
-            }
-
-            if (m.Groups["link"].Success)
-            {
-                var link = new Hyperlink();
-                var url = m.Groups["url"].Value.Trim();
-                // Only web/mail links are clickable (message content is untrusted).
-                if (NtfyDesktop.Services.UrlLauncher.ToSafeUri(url) is { } uri)
+                foreach (var block in MarkdownParser.ParseBlocks(text))
                 {
-                    link.NavigateUri = uri;
+                    target.Blocks.Add(ToParagraph(block, first: target.Blocks.Count == 0, secondary));
                 }
-                link.Inlines.Add(new Run { Text = m.Groups["text"].Value });
-                result.Add(link);
             }
-            else if (m.Groups["bold"].Success)
+            else
             {
-                result.Add(new Run { Text = m.Groups["b"].Value, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                var paragraph = new Paragraph();
+                AddInline(paragraph, text, markdown: false);
+                target.Blocks.Add(paragraph);
             }
-            else if (m.Groups["code"].Success)
-            {
-                result.Add(new Run { Text = m.Groups["c"].Value, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas") });
-            }
-            else if (m.Groups["italic"].Success)
-            {
-                result.Add(new Run { Text = m.Groups["i"].Value, FontStyle = Windows.UI.Text.FontStyle.Italic });
-            }
-
-            pos = m.Index + m.Length;
         }
-
-        if (pos < text.Length)
+        catch (Exception ex)
         {
-            result.Add(Run(text.Substring(pos), boldLine));
+            Log.Error("Rendering a message body failed", ex);
+            RenderAsIs(target, body);
         }
-        return result;
     }
 
-    private static Run Run(string text, bool bold) => new()
+    private static void RenderAsIs(RichTextBlock target, string? body)
     {
-        Text = text,
-        FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-    };
+        try
+        {
+            target.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Inlines.Add(new Run { Text = body ?? string.Empty });
+            target.Blocks.Add(paragraph);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Showing a message body as plain text failed", ex);
+        }
+    }
+
+    private static Paragraph ToParagraph(MarkdownBlock block, bool first, Brush? secondary)
+    {
+        var paragraph = new Paragraph();
+        double left = 0;
+        double top = 8;
+
+        switch (block.Kind)
+        {
+            case MarkdownBlockKind.Heading:
+                paragraph.FontSize = block.Level switch { 1 => 20, 2 => 17, _ => 15 };
+                paragraph.FontWeight = FontWeights.SemiBold;
+                AddInline(paragraph, block.Text, markdown: true);
+                break;
+
+            case MarkdownBlockKind.ListItem:
+                top = 3;
+                left = 4 + block.Level * 18;
+                paragraph.Inlines.Add(Colored(new Run { Text = block.Marker + "  " }, secondary));
+                AddInline(paragraph, block.Text, markdown: true);
+                break;
+
+            case MarkdownBlockKind.Quote:
+                left = 14;
+                Colored(paragraph, secondary);
+                AddInline(paragraph, block.Text, markdown: true);
+                break;
+
+            case MarkdownBlockKind.Code:
+                left = 14;
+                paragraph.FontFamily = new FontFamily(CodeFont);
+                paragraph.FontSize = 13;
+                AddText(paragraph, block.Text, _ => { });
+                break;
+
+            case MarkdownBlockKind.Rule:
+                paragraph.Inlines.Add(Colored(new Run { Text = new string('─', 24) }, secondary));
+                break;
+
+            default:
+                AddInline(paragraph, block.Text, markdown: true);
+                break;
+        }
+
+        paragraph.Margin = new Thickness(left, first ? 0 : top, 0, 0);
+        return paragraph;
+    }
+
+    private const string CodeFont = "Consolas";
+
+    private static T Colored<T>(T element, Brush? brush)
+        where T : TextElement
+    {
+        if (brush is not null)
+        {
+            element.Foreground = brush;
+        }
+        return element;
+    }
+
+    private static void AddInline(Paragraph paragraph, string text, bool markdown)
+    {
+        foreach (var span in MarkdownParser.ParseInline(text, markdown))
+        {
+            // Only web and mail links are clickable; anything else stays text.
+            if (span.Link is not null && UrlLauncher.ToSafeUri(span.Link) is { } uri)
+            {
+                var url = uri.AbsoluteUri;
+                var link = new Hyperlink();
+                link.Click += (_, _) => UrlLauncher.Open(url);
+                AddText(link.Inlines, span.Text, run => ApplyStyle(run, span.Style));
+                paragraph.Inlines.Add(link);
+            }
+            else
+            {
+                AddText(paragraph, span.Text, run => ApplyStyle(run, span.Style));
+            }
+        }
+    }
+
+    private static void ApplyStyle(Run run, SpanStyle style)
+    {
+        if (style.HasFlag(SpanStyle.Bold))
+        {
+            run.FontWeight = FontWeights.SemiBold;
+        }
+        if (style.HasFlag(SpanStyle.Italic))
+        {
+            run.FontStyle = Windows.UI.Text.FontStyle.Italic;
+        }
+        if (style.HasFlag(SpanStyle.Strike))
+        {
+            run.TextDecorations = Windows.UI.Text.TextDecorations.Strikethrough;
+        }
+        if (style.HasFlag(SpanStyle.Code))
+        {
+            run.FontFamily = new FontFamily(CodeFont);
+        }
+    }
+
+    private static void AddText(Paragraph paragraph, string text, Action<Run> style) =>
+        AddText(paragraph.Inlines, text, style);
+
+    private static void AddText(InlineCollection target, string text, Action<Run> style)
+    {
+        var lines = text.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (i > 0)
+            {
+                target.Add(new LineBreak());
+            }
+            if (lines[i].Length > 0)
+            {
+                var run = new Run { Text = lines[i] };
+                style(run);
+                target.Add(run);
+            }
+        }
+    }
 }

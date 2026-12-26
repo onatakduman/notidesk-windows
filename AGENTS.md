@@ -28,6 +28,8 @@ data into files, commits, issues or logs.
 | `Services/NotificationService.cs` | Windows toasts |
 | `Services/PersistenceService.cs` | JSON state in `%LOCALAPPDATA%\Packages\ONATAKDUMAN.ntfy_7pe54xh56ptzt\LocalState` (`subscriptions.json`, `messages.json`, `settings.json`) |
 | `Services/UrlLauncher.cs` | Only http/https/mailto are opened from message content |
+| `Services/Log.cs` | Local log (`LocalState\Diagnostics\notidesk.log`), including what Windows recorded about the previous crash. Use `Log.Error`/`Log.Info`, not `Debug.WriteLine` (compiled out of Release). Never log topics, message text or credentials |
+| `Services/Lifecycle.cs` | Restart after an update or crash, exit watchdog |
 | `Services/AppIcon.cs` | Tray/window icon, embedded and loaded synchronously |
 | `Services/SupporterService.cs` | Optional "Notidesk Supporter" durable add-on (Store ID `9NFQW5JM3GLM`, product ID `NotideskSupporter`, $4.99). Unlocks nothing: every feature stays free; owners only see a thank-you badge in Settings. The card hides when the Store has no product (sideloaded/debug builds) |
 | `ViewModels/`, `Views/` | MVVM view models and XAML; `SettingsPageViewModel` owns the Start with Windows toggle (`StartupTask` id `NotideskStartup`) |
@@ -71,6 +73,17 @@ data into files, commits, issues or logs.
   passive screenshots and real ntfy traffic instead. Launch with `-Detach`: without it
   `winapp run` attaches a debugger that treats a harmless first-chance access
   violation as fatal.
+- **Let Windows close the app:** closing the window only hides it, so the app must exit on
+  `WM_ENDSESSION` (`MainWindow.WindowSubclass` → `App.OnSessionEnding`). Ignoring it is
+  what the Store reported as `HANG_QUIESCE`, on every update and sign-out.
+- **Use `DispatcherQueue.Post`, not `TryEnqueue`:** an exception that leaves a `TryEnqueue`
+  callback can end the process without reaching `App.UnhandledException`.
+- **Open dialogs with `Dialogs.ShowAsync`:** a second open `ContentDialog` throws.
+- **Never rebuild the feed for one message**, and change many messages with
+  `BulkObservableCollection` (one notification).
+- **Text boxes return `\r` line breaks**, and .NET only sends ASCII headers unless told
+  otherwise; `SubscriptionManager.PublishAsync` handles both.
+- **Toasts are XML with a 5 KB limit:** pass message text through `PlainText.ForToast`.
 - **Packaged apps start in `System32`:** use absolute paths (`AppContext.BaseDirectory`)
   for files.
 - **Async `void` handlers swallow failures:** an exception there ends up in
@@ -84,6 +97,20 @@ data into files, commits, issues or logs.
   works: install the Windows App Runtime framework MSIX (from the NuGet cache,
   `microsoft.windowsappsdk.runtime/<ver>/tools/MSIX`), register the app, flip the toggle
   in Settings, restart the VM, and check the app runs hidden with a tray icon.
+
+## Following crashes
+
+- **Partner Center** (Notidesk → Insights → Health) lists failures of Store installs. Open a
+  failure and use its stack trace page; downloading the CAB isn't needed. Many crashes are
+  listed as "Uncategorized", without any detail.
+- **The app's own log** has what Partner Center lacks. Ask the reporter for Settings ›
+  Diagnostics › Copy diagnostics. After a crash, the next start adds the event Windows
+  recorded (faulting module and exception code).
+
+## Keeping the Mac app in step
+
+Notidesk for Mac (`onatakduman/notidesk-macos`) has the same features, names and
+defaults. When you change behaviour here, make the same change there or say what is left.
 
 ## Publishing a release
 

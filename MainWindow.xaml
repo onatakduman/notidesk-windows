@@ -50,7 +50,7 @@
                 </DataTemplate>
 
                 <DataTemplate x:Key="NavItemTemplate" x:DataType="vm:NavEntry">
-                    <Grid Height="44" ColumnSpacing="12">
+                    <Grid Height="48" ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -89,12 +89,20 @@
                                 Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ShowAvatarGlyph), Mode=OneWay}" />
                         </Grid>
 
-                        <TextBlock
+                        <StackPanel
                             Grid.Column="1"
                             VerticalAlignment="Center"
-                            Text="{x:Bind Title, Mode=OneWay}"
-                            TextTrimming="CharacterEllipsis"
-                            Visibility="{x:Bind helpers:XamlHelpers.InvertBoolToVisibility(IsHeader)}" />
+                            Visibility="{x:Bind helpers:XamlHelpers.InvertBoolToVisibility(IsHeader)}">
+                            <TextBlock
+                                FontWeight="{x:Bind TitleWeight, Mode=OneWay}"
+                                Text="{x:Bind Title, Mode=OneWay}"
+                                TextTrimming="CharacterEllipsis" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind Subtitle, Mode=OneWay}"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
 
                         <StackPanel
                             Grid.Column="2"
@@ -114,6 +122,7 @@
                                 Width="8"
                                 Height="8"
                                 Fill="{x:Bind StatusBrush, Mode=OneWay}"
+                                ToolTipService.ToolTip="{x:Bind StatusText, Mode=OneWay}"
                                 Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ShowStatusDot)}" />
                             <Button
                                 x:Uid="MainWindow_More"
@@ -121,50 +130,10 @@
                                 Height="30"
                                 Padding="0"
                                 Style="{StaticResource SubtleButtonStyle}"
+                                Click="TopicMore_Click"
                                 ToolTipService.ToolTip="More"
                                 Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(IsTopic)}">
                                 <FontIcon FontSize="14" Glyph="&#xE712;" />
-                                <Button.Flyout>
-                                    <MenuFlyout>
-                                        <MenuFlyoutItem
-                                            x:Uid="TopicMenuEdit"
-                                            Click="EditTopic_Click"
-                                            Text="Edit topic…">
-                                            <MenuFlyoutItem.Icon>
-                                                <FontIcon Glyph="&#xE70F;" />
-                                            </MenuFlyoutItem.Icon>
-                                        </MenuFlyoutItem>
-                                        <MenuFlyoutItem
-                                            x:Uid="TopicMenuConnectAgent"
-                                            Click="ConnectAgentToTopic_Click"
-                                            Text="Connect an agent…">
-                                            <MenuFlyoutItem.Icon>
-                                                <FontIcon Glyph="&#xE756;" />
-                                            </MenuFlyoutItem.Icon>
-                                        </MenuFlyoutItem>
-                                        <MenuFlyoutItem x:Uid="MainWindow_SendTestNotification" Click="SendTest_Click" Text="Send test notification">
-                                            <MenuFlyoutItem.Icon>
-                                                <FontIcon Glyph="&#xE724;" />
-                                            </MenuFlyoutItem.Icon>
-                                        </MenuFlyoutItem>
-                                        <MenuFlyoutItem x:Uid="MainWindow_ClearAllNotifications" Click="ClearTopic_Click" Text="Clear all notifications">
-                                            <MenuFlyoutItem.Icon>
-                                                <FontIcon Glyph="&#xE74D;" />
-                                            </MenuFlyoutItem.Icon>
-                                        </MenuFlyoutItem>
-                                        <MenuFlyoutItem Click="Mute_Click" Text="{x:Bind MuteLabel, Mode=OneWay}">
-                                            <MenuFlyoutItem.Icon>
-                                                <FontIcon Glyph="&#xE767;" />
-                                            </MenuFlyoutItem.Icon>
-                                        </MenuFlyoutItem>
-                                        <MenuFlyoutSeparator />
-                                        <MenuFlyoutItem x:Uid="MainWindow_Unsubscribe" Click="Unsubscribe_Click" Text="Unsubscribe">
-                                            <MenuFlyoutItem.Icon>
-                                                <FontIcon Glyph="&#xE711;" />
-                                            </MenuFlyoutItem.Icon>
-                                        </MenuFlyoutItem>
-                                    </MenuFlyout>
-                                </Button.Flyout>
                             </Button>
                         </StackPanel>
                     </Grid>
@@ -200,6 +169,7 @@
 
                 <ListView
                     x:Name="TopicList"
+                    ContextRequested="TopicList_ContextRequested"
                     Grid.Row="1"
                     Padding="4,4"
                     ItemContainerTransitions="{x:Null}"
@@ -272,37 +242,24 @@
 
             <!--  Content: topic feed or settings  -->
             <Grid Grid.Column="1">
-                <views:TopicView Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.ShowContent), Mode=OneWay}" />
-                <views:SettingsView Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.ShowSettings), Mode=OneWay}" />
+                <views:TopicView
+                    PublishRequested="Feed_PublishRequested"
+                    TopicMenuRequested="Feed_TopicMenuRequested"
+                    Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.ShowContent), Mode=OneWay}" />
+                <views:SettingsView x:Name="SettingsPane" Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.ShowSettings), Mode=OneWay}" />
             </Grid>
         </Grid>
 
         <!--
-            The icon image and left-click command are set in code (MainWindow.xaml.cs):
+            The icon image, menu and left-click command are set in code (MainWindow.xaml.cs):
             IconSource failed silently (blank tray icon), and x:Bind is only evaluated
             once the window content loads, which never happens when starting in the tray.
         -->
         <tb:TaskbarIcon
             x:Name="TrayIcon"
             Grid.Row="0"
-            ContextMenuMode="SecondWindow"
+            ContextMenuMode="PopupMenu"
             NoLeftClickDelay="True"
-            ToolTipText="Notidesk">
-            <tb:TaskbarIcon.ContextFlyout>
-                <MenuFlyout>
-                    <MenuFlyoutItem x:Uid="MainWindow_Open" Click="TrayOpen_Click" Text="Open">
-                        <MenuFlyoutItem.Icon>
-                            <FontIcon Glyph="&#xE8A7;" />
-                        </MenuFlyoutItem.Icon>
-                    </MenuFlyoutItem>
-                    <MenuFlyoutSeparator />
-                    <MenuFlyoutItem x:Uid="MainWindow_Exit" Click="TrayExit_Click" Text="Exit">
-                        <MenuFlyoutItem.Icon>
-                            <FontIcon Glyph="&#xE7E8;" />
-                        </MenuFlyoutItem.Icon>
-                    </MenuFlyoutItem>
-                </MenuFlyout>
-            </tb:TaskbarIcon.ContextFlyout>
-        </tb:TaskbarIcon>
+            ToolTipText="Notidesk" />
     </Grid>
 </Window>

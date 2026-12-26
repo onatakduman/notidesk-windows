@@ -29,6 +29,9 @@ public sealed class NotificationService
 
     private const string ActionArg = "action";
     private const string MessageArg = "msg";
+    private const string ClickArg = "click";
+    private const string ServerArg = "server";
+    private const string TopicArg = "topic";
 
     private bool _registered;
 
@@ -72,7 +75,7 @@ public sealed class NotificationService
         {
             // Don't let a notification-platform hiccup crash startup; toasts will
             // simply be unavailable for this session.
-            Debug.WriteLine($"AppNotification registration failed: {ex.Message}");
+            Log.Error("AppNotification registration failed", ex);
         }
     }
 
@@ -101,17 +104,28 @@ public sealed class NotificationService
 
         try
         {
-            var title = message.GetEmojiPrefix() + message.DisplayTitle;
+            var topicName = TopicLook.Find(message.ServerUrl, message.Topic)?.DisplayLabel ?? message.Topic;
+            var hasTitle = !string.IsNullOrWhiteSpace(message.Title);
+
+            var body = PlainText.Body(message);
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                body = message.HasAttachment ? "📎 " + message.AttachmentLabel : Loc.S("Toast_NewMessage");
+            }
 
             var builder = new AppNotificationBuilder()
-                .AddText(title)
-                .AddText(string.IsNullOrWhiteSpace(message.DisplayBody)
-                    ? message.Topic
-                    : message.DisplayBody);
+                .AddText(PlainText.ForToast(message.GetEmojiPrefix() + (hasTitle ? message.Title!.Trim() : topicName), 200))
+                .AddText(PlainText.ForToast(body, 1000));
 
-            if (message.HasTags)
+            if (message.HasTextTags)
             {
-                builder.AddText(message.TagsDisplay);
+                // Emoji tags are already in front of the title.
+                builder.AddText(PlainText.ForToast(string.Join(' ', message.TextTags.Select(t => "#" + t)), 200));
+            }
+            if (hasTitle)
+            {
+                // Which topic it came from, in small print.
+                builder.SetAttributionText(PlainText.ForToast(topicName, 100));
             }
 
             // Icon as the app-logo override; image attachments as an inline image.
@@ -134,7 +148,7 @@ public sealed class NotificationService
                 for (var i = 0; i < message.Actions!.Count && count < 3; i++)
                 {
                     var action = message.Actions[i];
-                    var label = string.IsNullOrWhiteSpace(action.Label) ? Loc.S("Action_Open") : action.Label!;
+                    var label = PlainText.ForToast(string.IsNullOrWhiteSpace(action.Label) ? Loc.S("Action_Open") : action.Label, 60);
                     switch (action.Action?.Trim().ToLowerInvariant())
                     {
                         case "view" when UrlLauncher.ToSafeUri(action.Url) is { } aUri:
@@ -153,13 +167,20 @@ public sealed class NotificationService
 
             ApplyUrgency(builder, message.Priority, hasButtons: count > 0);
 
-            ApplyAudio(builder, App.Settings.SoundKeyForPriority(message.Priority));
-
-            if (message.HasClick)
+            if (message.Priority <= 2)
             {
-                builder.AddArgument("click", message.Click);
+                builder.MuteAudio(); // ntfy: min and low priority arrive quietly
             }
-            builder.AddArgument("topic", message.Topic);
+            else
+            {
+                ApplyAudio(builder, App.Settings.SoundKeyForPriority(message.Priority));
+            }
+
+            if (UrlLauncher.ToSafeUri(message.Click) is not null)
+            {
+                builder.AddArgument(ClickArg, message.Click);
+            }
+            builder.AddArgument(ServerArg, message.ServerUrl).AddArgument(TopicArg, message.Topic);
 
             var notification = builder.BuildNotification();
 
@@ -168,10 +189,12 @@ public sealed class NotificationService
             {
                 notification.Tag = message.Id;
             }
+            // Lets reading a topic in the app remove its toasts.
+            notification.Group = GroupFor(message.ServerUrl, message.Topic);
 
             if (message.Priority <= 2)
             {
-                notification.Expiration = DateTimeOffset.Now.AddHours(8);
+                notification.SuppressDisplay = true; // straight to Action Center, no popup
             }
             else if (message.Priority >= 4)
             {
@@ -179,11 +202,84 @@ public sealed class NotificationService
                 notification.Priority = AppNotificationPriority.High;
             }
 
-            AppNotificationManager.Default.Show(notification);
+            Enqueue(notification);
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Show notification failed: {ex.Message}");
+            Log.Error("Show notification failed", ex);
+        }
+    }
+
+    private readonly object _showGate = new();
+    private Task _showQueue = Task.CompletedTask;
+
+    /// <summary>
+    /// Hands toasts to Windows one after another on a worker thread. Showing one is a call
+    /// into another process: catching up on many messages used to block the window.
+    /// </summary>
+    private void Enqueue(AppNotification notification)
+    {
+        lock (_showGate)
+        {
+            _showQueue = _showQueue.ContinueWith(
+                _ =>
+                {
+                    try
+                    {
+                        if (_registered)
+                        {
+                            AppNotificationManager.Default.Show(notification);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Showing a toast failed", ex);
+                    }
+                },
+                TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>A toast group per topic (at most 64 characters, so a hash of server and topic).</summary>
+    private static string GroupFor(string serverUrl, string topic) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            $"{serverUrl.Trim().TrimEnd('/').ToLowerInvariant()}|{topic}")))[..32];
+
+    /// <summary>Removes a topic's toasts from Action Center (the user is reading it in the app).</summary>
+    public async Task RemoveTopicAsync(string serverUrl, string topic)
+    {
+        if (!_registered)
+        {
+            return;
+        }
+        try
+        {
+            await AppNotificationManager.Default.RemoveByGroupAsync(GroupFor(serverUrl, topic));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Removing a topic's toasts failed", ex);
+        }
+    }
+
+    /// <summary>Shows a local sample toast, to check delivery and the chosen sound.</summary>
+    public void ShowTest()
+    {
+        if (!_registered)
+        {
+            return;
+        }
+        try
+        {
+            var builder = new AppNotificationBuilder()
+                .AddText("✅ " + Loc.S("Toast_TestTitle"))
+                .AddText(Loc.S("Toast_TestBody"));
+            ApplyAudio(builder, App.Settings.NotificationSound);
+            Enqueue(builder.BuildNotification());
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Showing the test toast failed", ex);
         }
     }
 
@@ -238,7 +334,7 @@ public sealed class NotificationService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Toast image failed: {ex.Message}");
+            Log.Error("Toast image failed", ex);
             return null;
         }
     }
@@ -259,7 +355,7 @@ public sealed class NotificationService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Cleaning toast images failed: {ex.Message}");
+            Log.Error("Cleaning toast images failed", ex);
         }
     }
 
@@ -284,7 +380,7 @@ public sealed class NotificationService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"IsUrgentScenarioSupported failed: {ex.Message}");
+            Log.Error("IsUrgentScenarioSupported failed", ex);
         }
 
         if (urgentSupported)
@@ -310,7 +406,7 @@ public sealed class NotificationService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Reading the notification setting failed: {ex.Message}");
+            Log.Error("Reading the notification setting failed", ex);
             return AppNotificationSetting.Enabled; // unknown: don't show a false warning
         }
     }
@@ -353,7 +449,7 @@ public sealed class NotificationService
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"SetAudio (custom) failed: {ex.Message}");
+                Log.Error("SetAudio (custom) failed", ex);
             }
         }
 
@@ -371,7 +467,7 @@ public sealed class NotificationService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"SetAudio failed: {ex.Message}");
+            Log.Error("SetAudio failed", ex);
         }
     }
 
@@ -394,7 +490,7 @@ public sealed class NotificationService
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"PreviewSound (custom) failed: {ex.Message}");
+                Log.Error("PreviewSound (custom) failed", ex);
             }
             return;
         }
@@ -415,7 +511,7 @@ public sealed class NotificationService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"PreviewSound failed: {ex.Message}");
+            Log.Error("PreviewSound failed", ex);
         }
     }
 
@@ -426,10 +522,15 @@ public sealed class NotificationService
     public static bool IsActionButton(AppNotificationActivatedEventArgs args) =>
         args.Arguments.ContainsKey(ActionArg) && args.Arguments.ContainsKey(MessageArg);
 
+    /// <summary>False for clicks that run an action or open a link and need no window.</summary>
+    public static bool OpensWindow(AppNotificationActivatedEventArgs args) =>
+        !IsActionButton(args) &&
+        !(args.Arguments.TryGetValue(ClickArg, out var url) && UrlLauncher.ToSafeUri(url) is not null);
+
     /// <summary>
-    /// Handles a click on one of our toasts: a body click brings the window to the
-    /// front and opens the message's click URL; an "http"/"copy" button runs that
-    /// action without showing the window. Called for clicks while the app is running
+    /// Handles a click on one of our toasts: a body click opens the message's click URL
+    /// or, without one, the window on the message's topic; an "http"/"copy" button runs
+    /// that action without showing the window. Called for clicks while the app is running
     /// (<see cref="AppNotificationManager.NotificationInvoked"/>) and, from
     /// <c>App.OnLaunched</c>, when the click is what started the app.
     /// </summary>
@@ -439,17 +540,19 @@ public sealed class NotificationService
         {
             var messageId = args.Arguments[MessageArg];
             var index = args.Arguments[ActionArg];
-            App.DispatcherQueue?.TryEnqueue(() => RunToastAction(messageId, index));
+            App.DispatcherQueue?.Post(() => RunToastAction(messageId, index));
             return;
         }
 
-        // Bring the app to the foreground on any toast body click.
-        App.DispatcherQueue?.TryEnqueue(() => App.ShowMainWindow());
-
-        if (args.Arguments.TryGetValue("click", out var url) && !string.IsNullOrWhiteSpace(url))
+        if (!OpensWindow(args))
         {
-            UrlLauncher.Open(url);
+            UrlLauncher.Open(args.Arguments[ClickArg]);
+            return;
         }
+
+        args.Arguments.TryGetValue(ServerArg, out var server);
+        args.Arguments.TryGetValue(TopicArg, out var topic);
+        App.DispatcherQueue?.Post(() => App.OpenTopic(server, topic));
     }
 
     /// <summary>Runs a toast's "http"/"copy" button. UI thread.</summary>
@@ -464,31 +567,32 @@ public sealed class NotificationService
                 !int.TryParse(index, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ||
                 i < 0 || i >= actions.Count)
             {
-                Debug.WriteLine($"Toast action {index} of message {messageId} not found");
+                Log.Info("A toast's action was not found; its message is no longer in history.");
                 return;
             }
             await ActionRunner.RunAsync(message, actions[i]);
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Toast action failed: {ex.Message}");
+            Log.Error("Toast action failed", ex);
         }
     }
 
     /// <summary>Removes a message's toast from Action Center (ntfy "clear").</summary>
-    public async Task RemoveAsync(string messageId)
+    public async Task RemoveAsync(NtfyMessage message)
     {
-        if (!_registered || string.IsNullOrEmpty(messageId))
+        if (!_registered || string.IsNullOrEmpty(message.Id))
         {
             return;
         }
         try
         {
-            await AppNotificationManager.Default.RemoveByTagAsync(messageId);
+            await AppNotificationManager.Default.RemoveByTagAndGroupAsync(
+                message.Id, GroupFor(message.ServerUrl, message.Topic));
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Removing toast failed: {ex.Message}");
+            Log.Error("Removing toast failed", ex);
         }
     }
 
@@ -502,15 +606,15 @@ public sealed class NotificationService
         try
         {
             var notification = new AppNotificationBuilder()
-                .AddText(title)
-                .AddText(text)
+                .AddText(PlainText.ForToast(title, 200))
+                .AddText(PlainText.ForToast(text, 500))
                 .MuteAudio()
                 .BuildNotification();
             AppNotificationManager.Default.Show(notification);
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Show info toast failed: {ex.Message}");
+            Log.Error("Show info toast failed", ex);
         }
     }
 }

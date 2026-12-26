@@ -10,6 +10,7 @@
     Title="Publish notification"
     DefaultButton="Primary"
     PrimaryButtonText="Publish"
+    IsPrimaryButtonEnabled="{x:Bind helpers:XamlHelpers.Negate(ViewModel.IsBusy), Mode=OneWay}"
     SecondaryButtonText="Cancel"
     mc:Ignorable="d">
 
@@ -105,7 +106,14 @@
                         PlaceholderText="https://example.com"
                         Text="{x:Bind ViewModel.ClickUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <TextBox
+                        x:Uid="SendDlg_IconURL"
+                        AutomationProperties.AutomationId="SendIcon"
+                        Header="Icon URL"
+                        PlaceholderText="PNG or JPEG"
+                        Text="{x:Bind ViewModel.IconUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox
                         x:Uid="SendDlg_AttachFileByURL"
+                        IsEnabled="{x:Bind ViewModel.CanAttachUrl, Mode=OneWay}"
                         AutomationProperties.AutomationId="SendAttachUrl"
                         Header="Attach file by URL"
                         PlaceholderText="https://example.com/file.zip"
@@ -157,6 +165,13 @@
                         Header="Delay delivery"
                         PlaceholderText="30min, or &quot;tomorrow, 10am&quot;"
                         Text="{x:Bind ViewModel.Delay, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox
+                        x:Uid="SendDlg_Actions"
+                        AcceptsReturn="False"
+                        AutomationProperties.AutomationId="SendActions"
+                        Header="Action buttons (up to three, separated by ;)"
+                        PlaceholderText="view, Open site, https://example.com"
+                        Text="{x:Bind ViewModel.Actions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
@@ -175,9 +190,10 @@
 
             <InfoBar
                 IsClosable="False"
-                IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+                IsOpen="{x:Bind ViewModel.HasStatus, Mode=OneWay}"
                 Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-                Severity="Error" />
+                Severity="{x:Bind helpers:XamlHelpers.ErrorToSeverity(ViewModel.StatusIsError), Mode=OneWay}" />
+            <ProgressBar IsIndeterminate="True" Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.IsBusy), Mode=OneWay}" />
         </StackPanel>
     </ScrollViewer>
 </ContentDialog>

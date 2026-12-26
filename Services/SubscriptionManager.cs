@@ -44,7 +44,20 @@ public sealed class SubscriptionManager
     private readonly DispatcherQueue _dispatcher;
 
     private readonly HttpClient _streamClient = new() { Timeout = Timeout.InfiniteTimeSpan };
-    private readonly HttpClient _publishClient = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+    /// <summary>
+    /// Title, tags, file name and so on travel in headers. ntfy reads them as UTF-8, but
+    /// .NET refuses anything but ASCII unless told otherwise, so a title with "ş" or an
+    /// emoji failed to send.
+    /// </summary>
+    private readonly HttpClient _publishClient = new(new SocketsHttpHandler
+    {
+        RequestHeaderEncodingSelector = (_, _) => Encoding.UTF8,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(100),
+    };
 
     private readonly Dictionary<string, CancellationTokenSource> _running = new();
     private readonly HashSet<string> _seenMessageIds = new();
@@ -56,7 +69,10 @@ public sealed class SubscriptionManager
     private readonly Dictionary<string, int> _publishesInFlight = new();
     private readonly List<NtfyMessage> _heldMessages = new();
 
+    private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan MaxSaveDelay = TimeSpan.FromSeconds(10);
     private CancellationTokenSource? _saveDebounce;
+    private DateTime? _unsavedSince;
     private CancellationTokenSource? _reconnectDebounce;
     private readonly object _reconnectGate = new();
     private bool _monitoringConnectivity;
@@ -72,7 +88,7 @@ public sealed class SubscriptionManager
     public ObservableCollection<Subscription> Subscriptions { get; } = new();
 
     /// <summary>Message history, newest first.</summary>
-    public ObservableCollection<NtfyMessage> Messages { get; } = new();
+    public BulkObservableCollection<NtfyMessage> Messages { get; } = new();
 
     /// <summary>
     /// Raised on the UI thread for each new "message" event. Messages this client
@@ -90,9 +106,10 @@ public sealed class SubscriptionManager
             Subscriptions.Add(sub);
         }
 
-        foreach (var msg in _persistence.LoadMessages())
+        var history = _persistence.LoadMessages();
+        Messages.ReplaceAll(history);
+        foreach (var msg in history)
         {
-            Messages.Add(msg);
             if (!string.IsNullOrEmpty(msg.Id))
             {
                 _seenMessageIds.Add(msg.Id);
@@ -221,7 +238,7 @@ public sealed class SubscriptionManager
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Suspend/resume monitoring unavailable: {ex.Message}");
+            Log.Error("Suspend/resume monitoring unavailable", ex);
         }
 
         try
@@ -230,7 +247,7 @@ public sealed class SubscriptionManager
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Network change monitoring unavailable: {ex.Message}");
+            Log.Error("Network change monitoring unavailable", ex);
         }
     }
 
@@ -247,7 +264,7 @@ public sealed class SubscriptionManager
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Suspend status check failed: {ex.Message}");
+            Log.Error("Suspend status check failed", ex);
         }
     }
 
@@ -267,7 +284,7 @@ public sealed class SubscriptionManager
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Network status check failed: {ex.Message}");
+            Log.Error("Network status check failed", ex);
         }
     }
 
@@ -292,7 +309,7 @@ public sealed class SubscriptionManager
             {
                 return; // superseded by a newer event
             }
-            _dispatcher.TryEnqueue(ReconnectAll);
+            _dispatcher.Post(ReconnectAll);
         });
     }
 
@@ -324,6 +341,7 @@ public sealed class SubscriptionManager
     private async Task StreamLoopAsync(Subscription sub, string? sinceId, CancellationToken token)
     {
         var attempt = 0;
+        string? lastFailure = null;
 
         while (!token.IsCancellationRequested)
         {
@@ -345,6 +363,12 @@ public sealed class SubscriptionManager
             catch (Exception ex)
             {
                 SetStatus(sub, ConnectionStatus.Error, ex.Message, token);
+                // Once per kind of failure: an unreachable server retries every 30 s.
+                if (ex.Message != lastFailure)
+                {
+                    lastFailure = ex.Message;
+                    Log.Info($"A topic's connection failed: {ex.GetType().Name}: {ex.Message}");
+                }
             }
 
             if (token.IsCancellationRequested)
@@ -467,7 +491,7 @@ public sealed class SubscriptionManager
 
     private void HandleMessage(Subscription sub, NtfyMessage msg, CancellationToken token)
     {
-        _dispatcher.TryEnqueue(() =>
+        _dispatcher.Post(() =>
         {
             // The subscription was stopped (removed/edited) after this line was read.
             if (token.IsCancellationRequested)
@@ -506,11 +530,27 @@ public sealed class SubscriptionManager
 
     private void TrimHistory()
     {
-        while (Messages.Count > _maxHistory)
+        var excess = Messages.Count - _maxHistory;
+        if (excess == 1)
         {
-            var last = Messages[Messages.Count - 1];
+            var last = Messages[^1];
             Messages.RemoveAt(Messages.Count - 1);
-            _seenMessageIds.Remove(last.Id);
+            Forget(last);
+        }
+        else if (excess > 1)
+        {
+            // The limit was lowered in Settings.
+            var index = 0;
+            Messages.RemoveWhere(_ => index++ >= _maxHistory).ForEach(Forget);
+            DebouncedSaveMessages();
+        }
+    }
+
+    private void Forget(NtfyMessage message)
+    {
+        if (!string.IsNullOrEmpty(message.Id))
+        {
+            _seenMessageIds.Remove(message.Id);
         }
     }
 
@@ -558,7 +598,7 @@ public sealed class SubscriptionManager
         }
         if (release)
         {
-            _dispatcher.TryEnqueue(() => MessageReceived?.Invoke(msg));
+            _dispatcher.Post(() => MessageReceived?.Invoke(msg));
         }
     }
 
@@ -628,7 +668,7 @@ public sealed class SubscriptionManager
 
         if (release.Count > 0)
         {
-            _dispatcher.TryEnqueue(() =>
+            _dispatcher.Post(() =>
             {
                 foreach (var m in release)
                 {
@@ -643,15 +683,9 @@ public sealed class SubscriptionManager
     /// <summary>Removes only the messages belonging to a specific server+topic.</summary>
     public void ClearMessagesForTopic(string serverUrl, string topic)
     {
-        for (var i = Messages.Count - 1; i >= 0; i--)
-        {
-            var m = Messages[i];
-            if (m.Topic == topic && ServerCredential.SameServer(m.ServerUrl, serverUrl))
-            {
-                _seenMessageIds.Remove(m.Id);
-                Messages.RemoveAt(i);
-            }
-        }
+        Messages
+            .RemoveWhere(m => m.Topic == topic && ServerCredential.SameServer(m.ServerUrl, serverUrl))
+            .ForEach(Forget);
         DebouncedSaveMessages();
     }
 
@@ -660,7 +694,7 @@ public sealed class SubscriptionManager
     {
         if (Messages.Remove(message))
         {
-            _seenMessageIds.Remove(message.Id);
+            Forget(message);
             DebouncedSaveMessages();
         }
     }
@@ -675,8 +709,10 @@ public sealed class SubscriptionManager
     /// <summary>
     /// Schedules a history write 1.5s after the last change. Must be called on the UI
     /// thread (it snapshots the collections synchronously); the latest pending call
-    /// wins, so writes coalesce during a burst. Subscriptions are saved too, since
-    /// each one carries the ID of its newest message (the reconnect marker).
+    /// wins, so writes coalesce during a burst, but no change waits longer than
+    /// <see cref="MaxSaveDelay"/> (a topic with steady traffic was never saved).
+    /// Subscriptions are saved too, since each one carries the ID of its newest message
+    /// (the reconnect marker).
     /// </summary>
     private void DebouncedSaveMessages()
     {
@@ -687,11 +723,25 @@ public sealed class SubscriptionManager
             _saveDebounce?.Cancel();
             _saveDebounce = new CancellationTokenSource();
             var token = _saveDebounce.Token;
+            _unsavedSince ??= DateTime.UtcNow;
+            var left = MaxSaveDelay - (DateTime.UtcNow - _unsavedSince.Value);
+            var delay = left < SaveDelay ? left : SaveDelay;
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await Task.Delay(1500, token).ConfigureAwait(false);
+                    if (delay > TimeSpan.Zero)
+                    {
+                        await Task.Delay(delay, token).ConfigureAwait(false);
+                    }
+                    lock (_saveGate)
+                    {
+                        if (token.IsCancellationRequested)
+                        {
+                            return;
+                        }
+                        _unsavedSince = null;
+                    }
                     await _persistence.SaveMessagesAsync(messages).ConfigureAwait(false);
                     await _persistence.SaveSubscriptionsAsync(subscriptions).ConfigureAwait(false);
                 }
@@ -703,16 +753,23 @@ public sealed class SubscriptionManager
         }
     }
 
-    /// <summary>Persists the current history and subscriptions immediately (e.g. on shutdown).</summary>
+    /// <summary>
+    /// Persists the current history and subscriptions immediately (e.g. on shutdown). UI
+    /// thread. Everything after the snapshot runs without the UI thread, so the shutdown
+    /// code may block on it.
+    /// </summary>
     public async Task FlushMessagesAsync()
     {
+        var messages = Messages.ToArray();
+        var subscriptions = Subscriptions.ToArray();
         lock (_saveGate)
         {
             _saveDebounce?.Cancel();
             _saveDebounce = null;
+            _unsavedSince = null;
         }
-        await _persistence.SaveMessagesAsync(Messages.ToArray()).ConfigureAwait(false);
-        await _persistence.SaveSubscriptionsAsync(Subscriptions.ToArray()).ConfigureAwait(false);
+        await _persistence.SaveMessagesAsync(messages).ConfigureAwait(false);
+        await _persistence.SaveSubscriptionsAsync(subscriptions).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -722,7 +779,7 @@ public sealed class SubscriptionManager
     /// </summary>
     private void SetStatus(Subscription sub, ConnectionStatus status, string? error, CancellationToken token = default)
     {
-        _dispatcher.TryEnqueue(() =>
+        _dispatcher.Post(() =>
         {
             if (token.IsCancellationRequested)
             {
@@ -758,16 +815,17 @@ public sealed class SubscriptionManager
             {
                 request.Content = new ByteArrayContent(await File.ReadAllBytesAsync(o.LocalFilePath!).ConfigureAwait(false));
                 var fname = string.IsNullOrWhiteSpace(o.Filename) ? Path.GetFileName(o.LocalFilePath!) : o.Filename;
-                request.Headers.TryAddWithoutValidation("Filename", fname);
+                request.Headers.TryAddWithoutValidation("Filename", Lines(fname).Replace('\n', ' '));
                 // When the body is a file, the message text travels in a header.
                 if (!string.IsNullOrWhiteSpace(o.Message))
                 {
-                    request.Headers.TryAddWithoutValidation("Message", o.Message);
+                    // A header can't hold a line break; ntfy turns "\\n" back into one.
+                    request.Headers.TryAddWithoutValidation("Message", Lines(o.Message).Replace("\n", "\\n"));
                 }
             }
             else
             {
-                request.Content = new StringContent(o.Message ?? string.Empty, Encoding.UTF8);
+                request.Content = new StringContent(Lines(o.Message), Encoding.UTF8);
                 if (o.Markdown)
                 {
                     // text/markdown is the most reliable markdown signal.
@@ -780,7 +838,7 @@ public sealed class SubscriptionManager
             {
                 if (!string.IsNullOrWhiteSpace(value))
                 {
-                    request.Headers.TryAddWithoutValidation(name, value);
+                    request.Headers.TryAddWithoutValidation(name, Lines(value).Replace('\n', ' ').Trim());
                 }
             }
 
@@ -835,6 +893,10 @@ public sealed class SubscriptionManager
         }
     }
 
+    /// <summary>XAML text boxes separate lines with a lone CR; ntfy and other clients expect LF.</summary>
+    private static string Lines(string? text) =>
+        (text ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
+
     /// <summary>The publish response is the message JSON; returns its ID, or null.</summary>
     private static async Task<string?> ReadMessageIdAsync(HttpResponseMessage response)
     {
@@ -846,7 +908,7 @@ public sealed class SubscriptionManager
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Could not read publish response: {ex.Message}");
+            Log.Error("Could not read publish response", ex);
             return null;
         }
     }

@@ -35,7 +35,7 @@ public static class UrlLauncher
         var uri = ToSafeUri(url);
         if (uri is null)
         {
-            Debug.WriteLine($"Refusing to open non-web URL from a message: {url}");
+            Log.Info("Refused to open a link that is not http, https or mailto.");
             return;
         }
 
@@ -49,7 +49,7 @@ public static class UrlLauncher
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Open URL failed: {ex.Message}");
+            Log.Error("Open URL failed", ex);
         }
     }
 }

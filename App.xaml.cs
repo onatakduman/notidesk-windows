@@ -66,7 +66,7 @@ public partial class App : Application
         // be caught here, but managed exceptions can.
         UnhandledException += (_, e) =>
         {
-            System.Diagnostics.Debug.WriteLine($"Unhandled exception: {e.Exception}");
+            Log.Error("Unhandled exception", e.Exception);
             e.Handled = true;
         };
     }
@@ -76,6 +76,22 @@ public partial class App : Application
     /// </summary>
     /// <param name="args">Details about the launch request and process.</param>
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
+    {
+        try
+        {
+            Launch();
+        }
+        catch (Exception ex)
+        {
+            // UnhandledException would swallow this and leave a process with no window
+            // and no tray icon, which every later launch is then handed to. End it, with
+            // the exception in Windows' crash report.
+            Log.Error("Startup failed", ex);
+            Environment.FailFast("Notidesk could not start.", ex);
+        }
+    }
+
+    private static void Launch()
     {
         DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
@@ -88,7 +104,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"GetActivatedEventArgs failed: {ex.Message}");
+            Log.Error("GetActivatedEventArgs failed", ex);
         }
 
         Persistence = new PersistenceService();
@@ -110,10 +126,12 @@ public partial class App : Application
             : null;
 
         if (activation?.Kind == ExtendedActivationKind.StartupTask ||
-            (toastArgs is not null && NotificationService.IsActionButton(toastArgs)))
+            Program.StartedInBackground ||
+            (toastArgs is not null && !NotificationService.OpensWindow(toastArgs)))
         {
-            // Started at sign-in ("Start with Windows"), or by an "http"/"copy" toast
-            // button: stay in the tray. The tray icon exists already (MainWindow
+            // Started at sign-in ("Start with Windows"), by Windows after an update or a
+            // crash, or by a toast that runs an action or opens a link: stay in the tray.
+            // The tray icon exists already (MainWindow
             // creates it up front) and streaming runs; the window appears on a tray
             // click, a toast click or "Open".
         }
@@ -128,6 +146,8 @@ public partial class App : Application
         {
             Notifications.HandleActivation(toastArgs);
         }
+
+        Lifecycle.RegisterRestart();
     }
 
     /// <summary>
@@ -137,11 +157,17 @@ public partial class App : Application
     /// </summary>
     public static void OnRedirectedActivation(AppActivationArguments args)
     {
+        if (args.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch &&
+            launch.Arguments?.Contains(Lifecycle.BackgroundArgument, StringComparison.Ordinal) == true)
+        {
+            return; // Windows restarting us, but we are running: nothing to show
+        }
+
         if (args.Kind == ExtendedActivationKind.StartupTask)
         {
             return; // already running; nothing to show at sign-in
         }
-        DispatcherQueue?.TryEnqueue(ShowMainWindow);
+        DispatcherQueue?.Post(ShowMainWindow);
     }
 
     private static void OnMessageReceived(NtfyMessage message)
@@ -178,23 +204,87 @@ public partial class App : Application
         (Window as MainWindow)?.ShowAndActivate();
     }
 
+    /// <summary>Shows the window on a topic (toast click, tray menu).</summary>
+    public static void OpenTopic(string? serverUrl, string? topic)
+    {
+        Main.OpenTopic(serverUrl, topic);
+        ShowMainWindow();
+    }
+
+    private static bool _exiting;
+
+    /// <summary>Stops streaming and saves topics, history and settings. UI thread.</summary>
+    private static async Task SaveStateAsync()
+    {
+        Subscriptions.StopAll();
+        await Subscriptions.FlushMessagesAsync().ConfigureAwait(false);
+        await Persistence.SaveSettingsAsync(Settings).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Windows is closing the app: an update is being installed, the user signs out, or
+    /// the PC shuts down (WM_ENDSESSION). The app used to ignore this, since closing the
+    /// window only hides it, and Windows reported a hang (HANG_QUIESCE) and killed it.
+    /// After an update Windows starts it again (see <see cref="Lifecycle"/>).
+    /// </summary>
+    public static void OnSessionEnding()
+    {
+        if (_exiting)
+        {
+            return;
+        }
+        _exiting = true;
+        Lifecycle.ExitWithin(TimeSpan.FromSeconds(4));
+        try
+        {
+            // The process may be killed as soon as this message returns, so save now.
+            SaveStateAsync().Wait(TimeSpan.FromSeconds(3));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Saving at session end failed", ex);
+        }
+        Log.Stop("Windows asked the app to close");
+        DispatcherQueue.Post(Shutdown);
+    }
+
+    private static void Shutdown()
+    {
+        try
+        {
+            Notifications.Unregister();
+            // A launch from here on must start a new instance, not be handed to this one.
+            AppInstance.GetCurrent().UnregisterKey();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Shutting down failed", ex);
+        }
+        (Window as MainWindow)?.ForceClose();
+        Current.Exit();
+    }
+
     /// <summary>
     /// Saves state and starts Notidesk again (used to apply a new UI language).
     /// </summary>
     public static async void RestartApplication()
     {
+        if (_exiting)
+        {
+            return;
+        }
+        _exiting = true;
         try
         {
-            Subscriptions.StopAll();
-            await Subscriptions.FlushMessagesAsync();
-            await Persistence.SaveSettingsAsync(Settings);
+            await SaveStateAsync();
+            Log.Stop("restart");
             Notifications.Unregister();
             // Let the new process become the main instance right away.
             AppInstance.GetCurrent().UnregisterKey();
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Preparing the restart failed: {ex.Message}");
+            Log.Error("Preparing the restart failed", ex);
         }
 
         (Window as MainWindow)?.ForceClose();
@@ -202,24 +292,28 @@ public partial class App : Application
 
         // Restart only returns if it failed. Streaming is already stopped, so exit;
         // the next launch uses the new language.
-        System.Diagnostics.Debug.WriteLine($"Restart failed: {reason}");
+        Log.Info($"Restart failed: {reason}");
         Current.Exit();
     }
 
     /// <summary>Persists state and exits the process for real (tray "Exit").</summary>
     public static async void ExitApplication()
     {
+        if (_exiting)
+        {
+            return;
+        }
+        _exiting = true;
+        Lifecycle.ExitWithin(TimeSpan.FromSeconds(10));
         try
         {
-            Subscriptions.StopAll();
-            await Subscriptions.FlushMessagesAsync();
-            await Persistence.SaveSettingsAsync(Settings);
-            Notifications.Unregister();
+            await SaveStateAsync();
         }
-        finally
+        catch (Exception ex)
         {
-            (Window as MainWindow)?.ForceClose();
-            Current.Exit();
+            Log.Error("Saving at exit failed", ex);
         }
+        Log.Stop("exit");
+        Shutdown();
     }
 }

@@ -47,7 +47,6 @@ public partial class SettingsPageViewModel : ObservableObject
 
         RefreshNotificationPermission();
         _ = LoadStartupStateAsync();
-        _ = LoadSupporterAsync();
     }
 
     // --- Windows notification permission ---
@@ -85,6 +84,15 @@ public partial class SettingsPageViewModel : ObservableObject
     [ObservableProperty]
     public partial string? SupporterError { get; set; }
 
+    /// <summary>Called when the Settings pane opens, until the Store has answered.</summary>
+    public async Task EnsureSupporterLoadedAsync()
+    {
+        if (!ShowSupporterCard)
+        {
+            await LoadSupporterAsync();
+        }
+    }
+
     private async Task LoadSupporterAsync()
     {
         await App.Supporter.LoadAsync();
@@ -99,6 +107,18 @@ public partial class SettingsPageViewModel : ObservableObject
         SupporterButtonText = supporter.FormattedPrice is { } price
             ? Loc.F("Supporter_ButtonWithPrice", price)
             : Loc.S("Supporter_Button");
+    }
+
+    /// <summary>"Restore purchase": asks the Store again, e.g. after signing in on a new PC.</summary>
+    [RelayCommand]
+    private async Task RestoreSupporterAsync()
+    {
+        SupporterError = null;
+        await LoadSupporterAsync();
+        if (!IsSupporter)
+        {
+            SupporterError = Loc.S("Supporter_NothingToRestore");
+        }
     }
 
     private bool CanPurchaseSupporter() => !IsPurchasingSupporter;
@@ -146,7 +166,7 @@ public partial class SettingsPageViewModel : ObservableObject
         }
         catch (System.Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"StartupTask lookup failed: {ex.Message}");
+            Log.Error("StartupTask lookup failed", ex);
             CanChangeLaunchAtStartup = false;
             StartupStatusText = Loc.S("Startup_NotAvailable");
         }
@@ -177,7 +197,7 @@ public partial class SettingsPageViewModel : ObservableObject
         }
         catch (System.Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"StartupTask change failed: {ex.Message}");
+            Log.Error("StartupTask change failed", ex);
             await LoadStartupStateAsync();
         }
     }
@@ -321,6 +341,7 @@ public partial class SettingsPageViewModel : ObservableObject
             var sound = await SoundLibrary.ImportAsync(file);
             App.Settings.CustomSounds.Add(sound);
             CustomSounds.Add(sound);
+            App.Settings.NotificationSound = sound.Key; // added to be used
             RebuildSoundLists();
             Persist();
         }
@@ -498,6 +519,15 @@ public partial class SettingsPageViewModel : ObservableObject
             CredError = Loc.S("Credential_ErrorUsername");
             return false;
         }
+        if (App.Settings.Credentials.Any(c =>
+                c != _editingCredential &&
+                ServerCredential.SameServer(c.ServerUrl, server) &&
+                c.AuthMode == mode &&
+                (mode == AuthMode.Token ? c.Token == CredToken.Trim() : c.Username == CredUsername)))
+        {
+            CredError = Loc.S("Credential_ErrorDuplicate");
+            return false;
+        }
         CredError = null;
         return true;
     }
@@ -543,64 +573,6 @@ public partial class SettingsPageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void SaveCredential()
-    {
-        var server = (CredServer ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(server) ||
-            (!server.StartsWith("http://") && !server.StartsWith("https://")))
-        {
-            CredError = Loc.S("Subscribe_ErrorServerUrl");
-            return;
-        }
-
-        var mode = CredAuthIndex == 0 ? AuthMode.Token : AuthMode.UsernamePassword;
-        if (mode == AuthMode.Token && string.IsNullOrWhiteSpace(CredToken))
-        {
-            CredError = Loc.S("Credential_ErrorToken");
-            return;
-        }
-        if (mode == AuthMode.UsernamePassword && string.IsNullOrWhiteSpace(CredUsername))
-        {
-            CredError = Loc.S("Credential_ErrorUsername");
-            return;
-        }
-
-        if (_editingCredential is { } existing)
-        {
-            existing.ServerUrl = server;
-            existing.AuthMode = mode;
-            existing.Token = CredToken ?? string.Empty;
-            existing.Username = CredUsername ?? string.Empty;
-            existing.Password = CredPassword ?? string.Empty;
-
-            // Refresh the bound row in place.
-            var idx = Credentials.IndexOf(existing);
-            if (idx >= 0)
-            {
-                Credentials[idx] = existing;
-            }
-            _editingCredential = null;
-        }
-        else
-        {
-            var cred = new ServerCredential
-            {
-                ServerUrl = server,
-                AuthMode = mode,
-                Token = CredToken ?? string.Empty,
-                Username = CredUsername ?? string.Empty,
-                Password = CredPassword ?? string.Empty,
-            };
-            Credentials.Add(cred);
-            App.Settings.Credentials.Add(cred);
-        }
-
-        OnPropertyChanged(nameof(HasCredentials));
-        IsAddingCredential = false;
-        Persist();
-    }
-
-    [RelayCommand]
     private void RemoveCredential(ServerCredential? cred)
     {
         if (cred is null)
@@ -611,18 +583,6 @@ public partial class SettingsPageViewModel : ObservableObject
         App.Settings.Credentials.RemoveAll(c => c.Id == cred.Id);
         OnPropertyChanged(nameof(HasCredentials));
         Persist();
-    }
-
-    [RelayCommand]
-    private async Task Unsubscribe(Subscription? sub)
-    {
-        if (sub is null)
-        {
-            return;
-        }
-        App.Subscriptions.ClearMessagesForTopic(sub.ServerUrl, sub.Topic);
-        await App.Subscriptions.RemoveSubscriptionAsync(sub);
-        OnPropertyChanged(nameof(HasSubscriptions));
     }
 
     [ObservableProperty]
@@ -681,12 +641,13 @@ public partial class SettingsPageViewModel : ObservableObject
 
     partial void OnMaxHistoryChanged(double value)
     {
-        // NumberBox can briefly report NaN while the user is editing.
-        var clamped = double.IsNaN(value) ? 50 : (int)value;
-        if (clamped < 50)
+        // An emptied NumberBox reports NaN. Taking that as the minimum deleted all but the
+        // 50 newest messages; keep the current limit instead.
+        if (_loading || double.IsNaN(value))
         {
-            clamped = 50;
+            return;
         }
+        var clamped = (int)Math.Clamp(value, 50, 100_000);
         App.Settings.MaxHistory = clamped;
         App.Subscriptions.UpdateMaxHistory(clamped);
         Persist();
@@ -718,6 +679,51 @@ public partial class SettingsPageViewModel : ObservableObject
         App.Settings.Theme = theme;
         (App.Window as MainWindow)?.ApplyTheme(theme);
         Persist();
+    }
+
+    // --- Diagnostics ---
+
+    [RelayCommand]
+    private void SendTestNotification() => App.Notifications.ShowTest();
+
+    [ObservableProperty]
+    public partial string? DiagnosticsStatus { get; set; }
+
+    /// <summary>Copies the version details and the log, for a problem report.</summary>
+    [RelayCommand]
+    private void CopyDiagnostics()
+    {
+        try
+        {
+            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            data.SetText(Log.Report());
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            DiagnosticsStatus = Loc.S("Agent_Copied");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Copying the diagnostics failed", ex);
+            DiagnosticsStatus = ex.Message;
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenLogFolderAsync()
+    {
+        if (Log.Folder is { } folder)
+        {
+            await Windows.System.Launcher.LaunchFolderPathAsync(folder);
+        }
+    }
+
+    /// <summary>Opens a new GitHub issue. Only the versions are filled in; the log is up to the user.</summary>
+    [RelayCommand]
+    private void ReportProblem()
+    {
+        var body = "What happened:\n\n\nWhat I was doing:\n\n\n" +
+            "Diagnostics (Settings > Diagnostics > Copy diagnostics; read it before posting, issues are public):\n\n\n" +
+            $"Notidesk {Log.AppVersion}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}";
+        UrlLauncher.Open("https://github.com/onatakduman/notidesk-windows/issues/new?body=" + Uri.EscapeDataString(body));
     }
 
     private void Persist()

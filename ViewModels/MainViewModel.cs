@@ -36,7 +36,7 @@ public partial class MainViewModel : ObservableObject
     public ObservableCollection<NavEntry> Entries { get; } = new();
 
     /// <summary>Messages shown in the main pane (filtered to the selected entry, newest first).</summary>
-    public ObservableCollection<NtfyMessage> CurrentMessages { get; } = new();
+    public BulkObservableCollection<NtfyMessage> CurrentMessages { get; } = new();
 
     [ObservableProperty]
     public partial NavEntry? SelectedEntry { get; set; }
@@ -72,7 +72,11 @@ public partial class MainViewModel : ObservableObject
 
     public bool ShowContent => !ShowSettings;
 
-    partial void OnShowSettingsChanged(bool value) => OnPropertyChanged(nameof(ShowContent));
+    partial void OnShowSettingsChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowContent));
+        MarkVisibleTopicRead();
+    }
 
     public bool HasSubscriptions => _manager.Subscriptions.Count > 0;
 
@@ -89,9 +93,9 @@ public partial class MainViewModel : ObservableObject
             if (SelectedEntry is null || SelectedEntry.IsAll)
             {
                 var n = _manager.Subscriptions.Count;
-                return n == 1 ? "1 subscription" : $"{n} subscriptions";
+                return n == 1 ? Loc.S("Main_OneTopic") : Loc.F("Main_TopicCount", n);
             }
-            return SelectedEntry.Subtitle;
+            return SelectedEntry.StatusSubtitle;
         }
     }
 
@@ -129,13 +133,19 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
+        if (_lastRealEntry is not null)
+        {
+            _lastRealEntry.PropertyChanged -= OnSelectedEntryPropertyChanged;
+        }
         _lastRealEntry = value;
         if (value is not null)
         {
+            value.PropertyChanged += OnSelectedEntryPropertyChanged;
             value.UnreadCount = 0;
             ShowSettings = false; // selecting a topic leaves the Settings pane
         }
         UpdateUnreadIndicator();
+        MarkVisibleTopicRead();
         RebuildCurrentMessages(scrollToNewest: true);
         OnPropertyChanged(nameof(IsAllSelected));
         OnPropertyChanged(nameof(SelectedSubscription));
@@ -145,6 +155,37 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedIsMuted));
         OnPropertyChanged(nameof(ExampleCommand));
         WindowTitleChanged?.Invoke(WindowTitle);
+    }
+
+    private void OnSelectedEntryPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(NavEntry.StatusSubtitle):
+                OnPropertyChanged(nameof(SelectedSubtitle));
+                break;
+            case nameof(NavEntry.IsMuted):
+                RefreshToolbar();
+                break;
+            case nameof(NavEntry.Title):
+                OnPropertyChanged(nameof(SelectedTitle));
+                OnPropertyChanged(nameof(ExampleCommand));
+                WindowTitleChanged?.Invoke(WindowTitle);
+                break;
+        }
+    }
+
+    /// <summary>Selects a topic in the sidebar, if still subscribed (toast click, tray menu).</summary>
+    public void OpenTopic(string? serverUrl, string? topic)
+    {
+        var entry = Entries.FirstOrDefault(en =>
+            en.Subscription is { } sub && sub.Topic == topic && ServerCredential.SameServer(sub.ServerUrl, serverUrl));
+        if (entry is not null)
+        {
+            SearchText = string.Empty; // a leftover filter could hide the message
+            SelectedEntry = entry;
+            ShowSettings = false;
+        }
     }
 
     /// <summary>Window title: the selected topic, or the app name for "All".</summary>
@@ -176,15 +217,15 @@ public partial class MainViewModel : ObservableObject
                     // just-added item synchronously (mid collection-change) faults
                     // the control. Low priority lets layout settle first.
                     var toSelect = added;
-                    App.DispatcherQueue?.TryEnqueue(
-                        Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                    App.DispatcherQueue?.Post(
                         () =>
                         {
                             if (Entries.Contains(toSelect))
                             {
                                 SelectedEntry = toSelect;
                             }
-                        });
+                        },
+                        Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
                 }
                 break;
 
@@ -248,9 +289,38 @@ public partial class MainViewModel : ObservableObject
 
     private void OnMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        // In chat order the newest message is at the bottom: follow new arrivals there.
-        RebuildCurrentMessages(scrollToNewest: e.Action == NotifyCollectionChangedAction.Add && !App.Settings.NewestFirst);
+        // One message added or removed (the usual case) changes only that row. Rebuilding
+        // the feed each time redrew every visible card and lost the scroll position.
+        switch (e.Action)
+        {
+            case NotifyCollectionChangedAction.Add when e.NewStartingIndex == 0 && e.NewItems is [NtfyMessage added]:
+                if (FeedFilter()(added))
+                {
+                    var newestFirst = App.Settings.NewestFirst;
+                    CurrentMessages.Insert(newestFirst ? 0 : CurrentMessages.Count, added);
+                    OnFeedChanged();
+                    MessageArrived?.Invoke(added);
+                }
+                break;
+
+            case NotifyCollectionChangedAction.Remove when e.OldItems is [NtfyMessage removed]:
+                if (CurrentMessages.Remove(removed))
+                {
+                    OnFeedChanged();
+                }
+                break;
+
+            default:
+                RebuildCurrentMessages();
+                break;
+        }
     }
+
+    /// <summary>
+    /// A new message was added to the visible feed. The view follows it if the user is at
+    /// the newest end of the list, and otherwise leaves the scroll position alone.
+    /// </summary>
+    public event System.Action<NtfyMessage>? MessageArrived;
 
     /// <summary>
     /// Asks the feed to bring this message (the newest one shown) into view: the top
@@ -263,10 +333,9 @@ public partial class MainViewModel : ObservableObject
 
     private void OnMessageReceived(NtfyMessage message)
     {
-        // Bump the unread badge for topics that aren't currently being viewed. While
-        // the window is hidden nothing is being viewed, so the selected topic counts
-        // too. Messages we published ourselves are never "unread".
-        if (message.IsOwn || (_windowShown && IsAllSelected))
+        // Unread unless that topic is on screen right now, like the Mac app. Messages we
+        // published ourselves are never "unread".
+        if (message.IsOwn)
         {
             return;
         }
@@ -275,7 +344,7 @@ public partial class MainViewModel : ObservableObject
             if (entry.Subscription is { } sub &&
                 sub.Topic == message.Topic &&
                 ServerCredential.SameServer(sub.ServerUrl, message.ServerUrl) &&
-                (entry != SelectedEntry || !_windowShown))
+                !(entry == SelectedEntry && FeedOnScreen))
             {
                 entry.UnreadCount++;
             }
@@ -284,33 +353,52 @@ public partial class MainViewModel : ObservableObject
     }
 
     private bool _windowShown = true;
-    private bool _anyUnread;
+    private bool _windowActive;
+    private int _totalUnread;
+    private DateTime _headersDay = DateTime.Today;
 
-    /// <summary>Raised with true while any topic has unread messages (drives the tray dot).</summary>
-    public event System.Action<bool>? UnreadIndicatorChanged;
+    /// <summary>The user is looking at the feed: the window is visible and in front.</summary>
+    private bool FeedOnScreen => _windowShown && _windowActive && !ShowSettings;
 
-    /// <summary>Called by the window when it is shown or hidden to the tray.</summary>
-    public void SetWindowShown(bool shown)
+    /// <summary>Raised with the number of unread messages (tray dot and taskbar badge).</summary>
+    public event System.Action<int>? UnreadTotalChanged;
+
+    /// <summary>Called by the window when it is shown, hidden, activated or deactivated.</summary>
+    public void SetWindowState(bool shown, bool active)
     {
-        if (_windowShown == shown)
+        _windowShown = shown;
+        _windowActive = active;
+        MarkVisibleTopicRead();
+
+        if (shown && _headersDay != DateTime.Today)
+        {
+            UpdateDayHeaders(); // "Today" became "Yesterday"
+        }
+    }
+
+    /// <summary>Clears the badge and the toasts of the topic on screen.</summary>
+    private void MarkVisibleTopicRead()
+    {
+        if (!FeedOnScreen || SelectedEntry is not { IsTopic: true, Subscription: { } sub } entry)
         {
             return;
         }
-        _windowShown = shown;
-        if (shown && SelectedEntry is { IsTopic: true } entry)
-        {
-            entry.UnreadCount = 0;
-        }
+        entry.UnreadCount = 0;
         UpdateUnreadIndicator();
+        _ = App.Notifications.RemoveTopicAsync(sub.ServerUrl, sub.Topic);
     }
 
     private void UpdateUnreadIndicator()
     {
-        var any = Entries.Any(en => en.UnreadCount > 0);
-        if (any != _anyUnread)
+        var total = Entries.Where(en => en.IsTopic).Sum(en => en.UnreadCount);
+        if (Entries.FirstOrDefault(en => en.IsAll) is { } all)
         {
-            _anyUnread = any;
-            UnreadIndicatorChanged?.Invoke(any);
+            all.UnreadCount = total;
+        }
+        if (total != _totalUnread)
+        {
+            _totalUnread = total;
+            UnreadTotalChanged?.Invoke(total);
         }
     }
 
@@ -338,34 +426,48 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Whether a message belongs in the feed now: selected topic and search.</summary>
+    private Func<NtfyMessage, bool> FeedFilter()
+    {
+        var sub = SelectedSubscription;
+        var terms = MessageSearch.Terms(SearchText);
+        return m =>
+            (sub is null || (m.Topic == sub.Topic && ServerCredential.SameServer(m.ServerUrl, sub.ServerUrl))) &&
+            (terms.Length == 0 || MessageSearch.Matches(m, terms, LabelFor(m)));
+    }
+
     private void RebuildCurrentMessages(bool scrollToNewest = false)
     {
-        CurrentMessages.Clear();
         // manager.Messages is newest-first. Show it that way by default, like ntfy's
         // web and Android apps, or oldest on top (chat style) if the user chose that
         // in Settings › Message order.
-        var query = _manager.Messages.AsEnumerable();
-        if (SelectedSubscription is { } sub)
-        {
-            query = query.Where(m => m.Topic == sub.Topic && ServerCredential.SameServer(m.ServerUrl, sub.ServerUrl));
-        }
-        var terms = MessageSearch.Terms(SearchText);
-        if (terms.Length > 0)
-        {
-            query = query.Where(m => MessageSearch.Matches(m, terms, LabelFor(m)));
-        }
+        var feed = _manager.Messages.Where(FeedFilter());
         var newestFirst = App.Settings.NewestFirst;
-        foreach (var m in newestFirst ? query : query.Reverse())
-        {
-            CurrentMessages.Add(m);
-        }
-        HasMessages = CurrentMessages.Count > 0;
-        OnPropertyChanged(nameof(ShowEmptyTopic));
-        OnPropertyChanged(nameof(ShowNoResults));
+        CurrentMessages.ReplaceAll(newestFirst ? feed : feed.Reverse());
+        OnFeedChanged();
 
         if (scrollToNewest && CurrentMessages.Count > 0)
         {
             ScrollToNewestRequested?.Invoke(newestFirst ? CurrentMessages[0] : CurrentMessages[^1]);
+        }
+    }
+
+    private void OnFeedChanged()
+    {
+        UpdateDayHeaders();
+        HasMessages = CurrentMessages.Count > 0;
+    }
+
+    /// <summary>Puts "Today", "Yesterday" or a date above the first message of each day.</summary>
+    private void UpdateDayHeaders()
+    {
+        _headersDay = DateTime.Today;
+        DateTime? previous = null;
+        foreach (var message in CurrentMessages)
+        {
+            var time = message.Timestamp;
+            message.DayHeader = time.Date == previous ? string.Empty : NtfyMessage.DayLabel(time);
+            previous = time.Date;
         }
     }
 
@@ -381,6 +483,14 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string ComposeText { get; set; } = string.Empty;
+
+    /// <summary>Why the last message couldn't be sent, or null.</summary>
+    [ObservableProperty]
+    public partial string? ComposeError { get; set; }
+
+    /// <summary>True while a message is being sent.</summary>
+    [ObservableProperty]
+    public partial bool IsComposing { get; set; }
 
     [ObservableProperty]
     public partial bool ComposeExpanded { get; set; }
@@ -404,11 +514,29 @@ public partial class MainViewModel : ObservableObject
         }
 
         var text = ComposeText;
+        ComposeError = null;
+        IsComposing = true;
         var title = string.IsNullOrWhiteSpace(ComposeTitle) ? null : ComposeTitle.Trim();
         var tags = string.IsNullOrWhiteSpace(ComposeTags) ? null : ComposeTags.Trim();
         ComposeText = string.Empty;
 
-        await _manager.PublishQuickAsync(sub.ServerUrl, sub.Topic, text, title, ComposePriorityIndex + 1, tags);
+        try
+        {
+            var (ok, error) = await _manager.PublishQuickAsync(
+                sub.ServerUrl, sub.Topic, text, title, ComposePriorityIndex + 1, tags);
+            if (!ok)
+            {
+                ComposeError = Loc.F("Send_Failed", error);
+                if (string.IsNullOrEmpty(ComposeText))
+                {
+                    ComposeText = text; // nothing typed meanwhile: give the message back
+                }
+            }
+        }
+        finally
+        {
+            IsComposing = false;
+        }
     }
 
     /// <summary>Re-raises toolbar-dependent properties (e.g. after a mute toggle).</summary>

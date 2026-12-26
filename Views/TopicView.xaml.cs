@@ -1,14 +1,14 @@
 using System;
-using System.Diagnostics;
 using System.Linq;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using NtfyDesktop.Models;
 using NtfyDesktop.Services;
 using NtfyDesktop.ViewModels;
-using Windows.ApplicationModel.DataTransfer;
-using Windows.System;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace NtfyDesktop.Views;
 
@@ -19,14 +19,34 @@ namespace NtfyDesktop.Views;
 /// </summary>
 public sealed partial class TopicView : UserControl
 {
+    /// <summary>How close to the newest message (in pixels) still counts as being there.</summary>
+    private const double NewestEndSlack = 80;
+
+    private ScrollViewer? _feedScroller;
+    private bool _listening;
+
+    /// <summary>The message a queued scroll will show, until the list has settled there.</summary>
+    private NtfyMessage? _scrollTarget;
+
     public MainViewModel ViewModel => App.Main;
+
+    /// <summary>The user wants to publish to the selected topic (empty state button).</summary>
+    public event EventHandler? PublishRequested;
+
+    /// <summary>The "…" button was clicked; the argument is the element to show the menu at.</summary>
+    public event EventHandler<FrameworkElement>? TopicMenuRequested;
 
     public TopicView()
     {
         InitializeComponent();
         Loaded += (_, _) =>
         {
-            ViewModel.ScrollToNewestRequested += ScrollToNewest;
+            if (!_listening)
+            {
+                _listening = true;
+                ViewModel.ScrollToNewestRequested += ScrollToNewest;
+                ViewModel.MessageArrived += FollowNewest;
+            }
             if (ViewModel.CurrentMessages.Count > 0)
             {
                 ScrollToNewest(App.Settings.NewestFirst
@@ -34,60 +54,150 @@ public sealed partial class TopicView : UserControl
                     : ViewModel.CurrentMessages[^1]);
             }
         };
-        Unloaded += (_, _) => ViewModel.ScrollToNewestRequested -= ScrollToNewest;
+        Unloaded += (_, _) =>
+        {
+            _listening = false;
+            ViewModel.ScrollToNewestRequested -= ScrollToNewest;
+            ViewModel.MessageArrived -= FollowNewest;
+        };
     }
+
+    // --- Scrolling ---
 
     /// <summary>Keeps the newest message in view (top or bottom, per Settings › Message order).</summary>
     private void ScrollToNewest(NtfyMessage message)
     {
+        _scrollTarget = message;
         // Let the list realize the rebuilt items first.
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            if (ViewModel.CurrentMessages.Contains(message))
+        DispatcherQueue.Post(
+            () =>
             {
-                MessagesList.ScrollIntoView(message);
+                if (!ReferenceEquals(_scrollTarget, message))
+                {
+                    return; // a newer message arrived meanwhile and has its own scroll
+                }
+                if (ViewModel.CurrentMessages.Contains(message))
+                {
+                    MessagesList.ScrollIntoView(message);
+                }
+                DispatcherQueue.Post(
+                    () =>
+                    {
+                        if (ReferenceEquals(_scrollTarget, message))
+                        {
+                            _scrollTarget = null;
+                        }
+                    },
+                    DispatcherQueuePriority.Low);
+            },
+            DispatcherQueuePriority.Low);
+    }
+
+    /// <summary>Follows a new message, unless the user has scrolled away to read older ones.</summary>
+    private void FollowNewest(NtfyMessage message)
+    {
+        // Read now: the row is in the collection, but the list hasn't been laid out again,
+        // so the offsets still describe what the user was looking at. In a burst of messages
+        // the list may be between two scrolls; it was at the newest end when they began.
+        if (_scrollTarget is not null || IsAtNewestEnd())
+        {
+            ScrollToNewest(message);
+        }
+    }
+
+    private bool IsAtNewestEnd()
+    {
+        _feedScroller ??= FindScrollViewer(MessagesList);
+        if (_feedScroller is not { } scroller)
+        {
+            return true; // not shown yet
+        }
+        return App.Settings.NewestFirst
+            ? scroller.VerticalOffset <= NewestEndSlack
+            : scroller.ScrollableHeight - scroller.VerticalOffset <= NewestEndSlack;
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject parent)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is ScrollViewer found)
+            {
+                return found;
             }
-        });
+            if (FindScrollViewer(child) is { } nested)
+            {
+                return nested;
+            }
+        }
+        return null;
     }
 
     // --- Top app bar actions ---
 
     private async void Mute_Click(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.SelectedSubscription is { } sub)
+        try
         {
-            await App.Subscriptions.SetMutedAsync(sub, !sub.IsMuted);
-            ViewModel.RefreshToolbar();
+            if (ViewModel.SelectedSubscription is { } sub)
+            {
+                await App.Subscriptions.SetMutedAsync(sub, !sub.IsMuted);
+                ViewModel.RefreshToolbar();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Muting a topic failed", ex);
         }
     }
 
     private void Clear_Click(object sender, RoutedEventArgs e) => ViewModel.ClearCurrent();
 
-    private async void SubscribeEmpty_Click(object sender, RoutedEventArgs e)
+    private void TopicMenu_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new SubscribeDialog { XamlRoot = XamlRoot };
-        await dialog.ShowAsync();
-    }
-
-    private void CopyExample_Click(object sender, RoutedEventArgs e) =>
-        CopyToClipboard(ViewModel.ExampleCommand);
-
-    // --- Message card interactions ---
-
-    /// <summary>Renders a Markdown message body into the TextBlock once it's realized.</summary>
-    private void MarkdownBody_Loaded(object sender, RoutedEventArgs e)
-    {
-        if (sender is TextBlock tb && tb.DataContext is NtfyMessage msg)
+        if (sender is FrameworkElement button)
         {
-            MarkdownRenderer.Render(tb, msg.DisplayBody);
+            TopicMenuRequested?.Invoke(this, button);
         }
     }
 
-    private void Attachment_Click(object sender, RoutedEventArgs e)
+    // --- Empty states ---
+
+    private async void SubscribeEmpty_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: NtfyMessage { AttachmentUri: { } uri } })
+        try
         {
-            OpenUrl(uri.ToString());
+            await Dialogs.ShowAsync(new SubscribeDialog());
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Opening the subscribe dialog failed", ex);
+        }
+    }
+
+    private void EmptyPublish_Click(object sender, RoutedEventArgs e) =>
+        PublishRequested?.Invoke(this, EventArgs.Empty);
+
+    private void CopyExample_Click(object sender, RoutedEventArgs e) =>
+        MessageMenu.Copy(ViewModel.ExampleCommand);
+
+    // --- Message card interactions ---
+
+    /// <summary>Gives a new card its right-click menu (once: containers are reused).</summary>
+    private void Card_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { ContextFlyout: null } card)
+        {
+            MessageMenu.Attach(card);
+        }
+    }
+
+    private void ClickLink_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: NtfyMessage message })
+        {
+            UrlLauncher.Open(message.Click);
         }
     }
 
@@ -107,51 +217,58 @@ public sealed partial class TopicView : UserControl
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Action failed: {ex.Message}");
+            Log.Error("Running a message action failed", ex);
+        }
+    }
+
+    private void CopyMessage_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: NtfyMessage message })
+        {
+            MessageMenu.Copy(message.DisplayBody);
         }
     }
 
     private void DeleteMessage_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: NtfyMessage msg })
+        if (sender is FrameworkElement { DataContext: NtfyMessage message })
         {
-            App.Subscriptions.DeleteMessage(msg);
+            MessageMenu.Delete(message);
         }
     }
 
     // --- Compose bar ---
 
-    private void ComposeBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    private void Send_Click(object sender, RoutedEventArgs e) => Send();
+
+    /// <summary>
+    /// Enter sends, Shift+Enter starts a new line. Handled in the preview event because a
+    /// multi-line box takes Enter for itself before KeyDown is raised.
+    /// </summary>
+    private void ComposeBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        // Enter sends; Shift+Enter is not handled (single-line box).
-        if (e.Key == VirtualKey.Enter)
+        if (e.Key != VirtualKey.Enter)
         {
-            var shift = (Microsoft.UI.Input.InputKeyboardSource
-                .GetKeyStateForCurrentThread(VirtualKey.Shift) &
-                Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
-            if (!shift && ViewModel.SendComposeCommand.CanExecute(null))
-            {
-                e.Handled = true;
-                ViewModel.SendComposeCommand.Execute(null);
-            }
+            return;
+        }
+        var shift = (Microsoft.UI.Input.InputKeyboardSource
+            .GetKeyStateForCurrentThread(VirtualKey.Shift) &
+            Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+        if (!shift)
+        {
+            e.Handled = true;
+            Send();
         }
     }
 
-    // --- Helpers ---
-
-    private static void CopyToClipboard(string text)
+    private void Send()
     {
-        try
+        if (!ViewModel.IsComposing && ViewModel.SendComposeCommand.CanExecute(null))
         {
-            var data = new DataPackage();
-            data.SetText(text);
-            Clipboard.SetContent(data);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Clipboard copy failed: {ex.Message}");
+            ViewModel.SendComposeCommand.Execute(null);
         }
     }
 
-    private static void OpenUrl(string url) => UrlLauncher.Open(url);
+    private void ComposeError_Closed(InfoBar sender, InfoBarClosedEventArgs args) =>
+        ViewModel.ComposeError = null;
 }

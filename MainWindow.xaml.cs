@@ -39,6 +39,10 @@ public sealed partial class MainWindow : Window
 
     // --- Minimum window size (WinUI 3 has no built-in min size; hook WM_GETMINMAXINFO) ---
     private const uint WM_GETMINMAXINFO = 0x0024;
+
+    // Windows asks the app to close: update being installed, sign-out, shutdown.
+    private const uint WM_QUERYENDSESSION = 0x0011;
+    private const uint WM_ENDSESSION = 0x0016;
     private const int MinLogicalWidth = 720;
     private const int MinLogicalHeight = 560;
 
@@ -68,6 +72,8 @@ public sealed partial class MainWindow : Window
 
     private bool _forceClose;
 
+    private bool _active;
+
     public MainViewModel ViewModel => App.Main;
 
     /// <summary>Command backing the tray icon's left-click (show the window).</summary>
@@ -90,7 +96,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Setting the window icon failed: {ex.Message}");
+            Log.Error("Setting the window icon failed", ex);
         }
 
         ApplyTheme(App.Settings.Theme);
@@ -100,28 +106,28 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new SizeInt32((int)(1180 * scale), (int)(800 * scale)));
 
         // Enforce a minimum window size.
-        _subclassProc = MinMaxSubclass;
+        _subclassProc = WindowSubclass;
         SetWindowSubclass(hwnd, _subclassProc, 1, IntPtr.Zero);
 
         AppWindow.Closing += AppWindow_Closing;
 
-        // Messages for the selected topic only count as unread while the window
-        // is hidden (closed to the tray); showing it again marks them read.
+        // Messages for the selected topic count as unread while the window is hidden or
+        // behind another one; coming back to it marks them read.
         AppWindow.Changed += (sender, args) =>
         {
             if (args.DidVisibilityChange)
             {
-                ViewModel.SetWindowShown(sender.IsVisible);
+                _active &= sender.IsVisible;
+                ViewModel.SetWindowState(sender.IsVisible, _active);
             }
         };
         Activated += (_, args) =>
         {
-            if (args.WindowActivationState != WindowActivationState.Deactivated)
-            {
-                ViewModel.SetWindowShown(true);
-            }
+            _active = args.WindowActivationState != WindowActivationState.Deactivated;
+            ViewModel.SetWindowState(AppWindow.IsVisible, _active);
         };
-        ViewModel.SetWindowShown(AppWindow.IsVisible);
+        ViewModel.SetWindowState(AppWindow.IsVisible, false);
+        AddShortcuts();
 
         // Clicking the topic that is already selected doesn't change the selection,
         // so it never left the Settings pane. Listen for taps (handled ones too, since
@@ -149,8 +155,10 @@ public sealed partial class MainWindow : Window
         };
     }
 
-    /// <summary>Clamps the window's minimum track size (DPI-aware) via WM_GETMINMAXINFO.</summary>
-    private IntPtr MinMaxSubclass(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, IntPtr uIdSubclass, IntPtr dwRefData)
+    /// <summary>
+    /// Clamps the window's minimum track size (DPI-aware) and lets Windows close the app.
+    /// </summary>
+    private IntPtr WindowSubclass(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, IntPtr uIdSubclass, IntPtr dwRefData)
     {
         if (uMsg == WM_GETMINMAXINFO)
         {
@@ -161,30 +169,60 @@ public sealed partial class MainWindow : Window
             Marshal.StructureToPtr(mmi, lParam, false);
             return IntPtr.Zero;
         }
+        if (uMsg == WM_QUERYENDSESSION)
+        {
+            return 1; // fine to close; WM_ENDSESSION says whether it really happens
+        }
+        if (uMsg == WM_ENDSESSION)
+        {
+            if (wParam != IntPtr.Zero)
+            {
+                _forceClose = true; // Windows may also send WM_CLOSE, which must not hide to the tray
+                App.OnSessionEnding();
+            }
+            return IntPtr.Zero;
+        }
         return DefSubclassProc(hWnd, uMsg, wParam, lParam);
     }
 
-    private async void Subscribe_Click(object sender, RoutedEventArgs e)
+    // --- Commands (sidebar buttons and keyboard shortcuts) ---
+
+    private void AddShortcuts()
     {
-        var dialog = new SubscribeDialog { XamlRoot = Content.XamlRoot };
-        await dialog.ShowAsync();
+        void Add(Windows.System.VirtualKey key, Windows.System.VirtualKeyModifiers modifiers, Action action)
+        {
+            var shortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key, Modifiers = modifiers };
+            shortcut.Invoked += (_, args) =>
+            {
+                args.Handled = true;
+                action();
+            };
+            RootGrid.KeyboardAccelerators.Add(shortcut);
+        }
+
+        const Windows.System.VirtualKey comma = (Windows.System.VirtualKey)188; // VK_OEM_COMMA
+        const Windows.System.VirtualKeyModifiers ctrl = Windows.System.VirtualKeyModifiers.Control;
+        // Without this a "Ctrl+N" tooltip pops up over the whole window.
+        RootGrid.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
+        Add(Windows.System.VirtualKey.N, ctrl, Subscribe);
+        Add(Windows.System.VirtualKey.N, ctrl | Windows.System.VirtualKeyModifiers.Shift, Publish);
+        Add(comma, ctrl, () => ViewModel.ShowSettings = true);
     }
 
-    private async void Publish_Click(object sender, RoutedEventArgs e)
+    private static void Subscribe() => _ = Dialogs.ShowAsync(new SubscribeDialog());
+
+    private void Publish()
     {
         var sub = ViewModel.SelectedSubscription;
-        var dialog = new SendDialog(sub?.ServerUrl ?? App.Settings.DefaultServerUrl, sub?.Topic)
-        {
-            XamlRoot = Content.XamlRoot,
-        };
-        await dialog.ShowAsync();
+        _ = Dialogs.ShowAsync(new SendDialog(sub?.ServerUrl ?? App.Settings.DefaultServerUrl, sub?.Topic));
     }
 
-    private async void ConnectAgent_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new AgentDialog { XamlRoot = Content.XamlRoot };
-        await dialog.ShowAsync();
-    }
+    private void Subscribe_Click(object sender, RoutedEventArgs e) => Subscribe();
+
+    private void Publish_Click(object sender, RoutedEventArgs e) => Publish();
+
+    private void ConnectAgent_Click(object sender, RoutedEventArgs e) =>
+        _ = Dialogs.ShowAsync(new AgentDialog());
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
@@ -214,83 +252,41 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // --- Per-topic sidebar menu ---
+    // --- Per-topic menu ("…" and right-click in the sidebar, "…" above the feed) ---
 
-    private static Subscription? SubFrom(object sender)
+    private void TopicMore_Click(object sender, RoutedEventArgs e)
     {
-        var dc = (sender as FrameworkElement)?.DataContext;
-        return dc as Subscription ?? (dc as NavEntry)?.Subscription;
-    }
-
-    private async void EditTopic_Click(object sender, RoutedEventArgs e)
-    {
-        if (SubFrom(sender) is { } sub)
+        if (sender is FrameworkElement { DataContext: NavEntry { Subscription: { } sub } } button)
         {
-            var dialog = new SubscribeDialog(sub) { XamlRoot = Content.XamlRoot };
-            await dialog.ShowAsync();
+            TopicMenu.ShowAt(sub, button);
         }
     }
 
-    private async void ConnectAgentToTopic_Click(object sender, RoutedEventArgs e)
+    private void TopicList_ContextRequested(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
     {
-        if (SubFrom(sender) is { } sub)
+        for (var element = args.OriginalSource as DependencyObject;
+             element is not null && element != TopicList;
+             element = VisualTreeHelper.GetParent(element))
         {
-            var dialog = new AgentDialog(sub) { XamlRoot = Content.XamlRoot };
-            await dialog.ShowAsync();
+            if (element is ListViewItem { Content: NavEntry { Subscription: { } sub } } row)
+            {
+                // No position when it came from the keyboard's menu key.
+                TopicMenu.ShowAt(sub, row, args.TryGetPosition(row, out var point) ? point : null);
+                args.Handled = true;
+                return;
+            }
         }
     }
 
-    private async void SendTest_Click(object sender, RoutedEventArgs e)
+    private void Feed_TopicMenuRequested(object? sender, FrameworkElement button)
     {
-        if (SubFrom(sender) is { } sub)
+        if (ViewModel.SelectedSubscription is { } sub)
         {
-            // notifySelf: the whole point of a test is to see the toast, so it is not
-            // filtered out like other messages published from this app.
-            await App.Subscriptions.PublishQuickAsync(
-                sub.ServerUrl, sub.Topic,
-                Loc.S("TestNotification_Message"),
-                title: Loc.S("TestNotification_Title"), priority: 3, tags: "white_check_mark", notifySelf: true);
+            TopicMenu.ShowAt(sub, button);
         }
     }
 
-    private void ClearTopic_Click(object sender, RoutedEventArgs e)
-    {
-        if (SubFrom(sender) is { } sub)
-        {
-            App.Subscriptions.ClearMessagesForTopic(sub.ServerUrl, sub.Topic);
-        }
-    }
-
-    private async void Mute_Click(object sender, RoutedEventArgs e)
-    {
-        if (SubFrom(sender) is { } sub)
-        {
-            await App.Subscriptions.SetMutedAsync(sub, !sub.IsMuted);
-        }
-    }
-
-    private async void Unsubscribe_Click(object sender, RoutedEventArgs e)
-    {
-        if (SubFrom(sender) is not { } sub)
-        {
-            return;
-        }
-
-        var confirm = new ContentDialog
-        {
-            Title = Loc.S("Unsubscribe_Title"),
-            Content = Loc.F("Unsubscribe_Confirm", sub.DisplayLabel),
-            PrimaryButtonText = Loc.S("Unsubscribe_Title"),
-            CloseButtonText = Loc.S("Common_Cancel"),
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = Content.XamlRoot,
-        };
-        if (await confirm.ShowAsync() == ContentDialogResult.Primary)
-        {
-            App.Subscriptions.ClearMessagesForTopic(sub.ServerUrl, sub.Topic);
-            await App.Subscriptions.RemoveSubscriptionAsync(sub);
-        }
-    }
+    private void Feed_PublishRequested(object? sender, EventArgs e) => Publish();
 
     // --- Tray / window visibility ---
 
@@ -345,7 +341,18 @@ public sealed partial class MainWindow : Window
         {
             TrayIcon.Icon = _trayIcon;
         }
-        ViewModel.UnreadIndicatorChanged += SetTrayUnread;
+        ViewModel.UnreadTotalChanged += total =>
+        {
+            SetTrayUnread(total > 0);
+            SetTaskbarBadge(total);
+        };
+
+        // The menu is a plain Windows menu, built when it opens. The library's XAML menu
+        // keeps a second hidden window alive and can crash the app at sign-in while
+        // Explorer isn't ready yet.
+        TrayIcon.ContextFlyout = new MenuFlyout();
+        BuildTrayMenu();
+        TrayIcon.RightClickCommand = new RelayCommand(BuildTrayMenu); // runs before the menu opens
 
         try
         {
@@ -354,7 +361,82 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             // Not fatal: the control retries when the window content loads.
-            Debug.WriteLine($"Creating the tray icon failed: {ex}");
+            Log.Error("Creating the tray icon failed", ex);
+        }
+    }
+
+    /// <summary>The five newest messages, then the app's commands, like the Mac menu bar menu.</summary>
+    private void BuildTrayMenu()
+    {
+        if (TrayIcon.ContextFlyout is not MenuFlyout menu)
+        {
+            return;
+        }
+        try
+        {
+            menu.Items.Clear();
+
+            void Add(MenuFlyoutItem item, Action action)
+            {
+                // Post: the menu's own message loop must be done before anything runs.
+                item.Command = new RelayCommand(() => App.DispatcherQueue.Post(action));
+                menu.Items.Add(item);
+            }
+
+            var recent = App.Subscriptions.Messages.Take(5).ToList();
+            foreach (var message in recent)
+            {
+                var body = PlainText.Body(message);
+                var text = message.GetEmojiPrefix() + message.DisplayTitle +
+                    (string.IsNullOrWhiteSpace(body) ? string.Empty : " — " + body);
+                // "&" marks a shortcut letter in Windows menus.
+                Add(new MenuFlyoutItem { Text = PlainText.OneLine(text, 60).Replace("&", "&&") },
+                    () => App.OpenTopic(message.ServerUrl, message.Topic));
+            }
+            if (recent.Count == 0)
+            {
+                menu.Items.Add(new MenuFlyoutItem { Text = Loc.S("Tray_NoMessages"), IsEnabled = false });
+            }
+
+            menu.Items.Add(new MenuFlyoutSeparator());
+            Add(new MenuFlyoutItem { Text = Loc.S("MainWindow_Open/Text") }, ShowAndActivate);
+            Add(new ToggleMenuFlyoutItem
+            {
+                Text = Loc.S("Tray_ShowNotifications"),
+                IsChecked = App.Settings.NotificationsEnabled,
+            }, () => SettingsPane.ViewModel.NotificationsEnabled = !App.Settings.NotificationsEnabled);
+            Add(new MenuFlyoutItem { Text = Loc.S("MainWindow_Settings/Text") }, () =>
+            {
+                ViewModel.ShowSettings = true;
+                ShowAndActivate();
+            });
+            menu.Items.Add(new MenuFlyoutSeparator());
+            Add(new MenuFlyoutItem { Text = Loc.S("MainWindow_Exit/Text") }, App.ExitApplication);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Building the tray menu failed", ex);
+        }
+    }
+
+    /// <summary>The number of unread messages on the taskbar button.</summary>
+    private static void SetTaskbarBadge(int unread)
+    {
+        try
+        {
+            var badges = Microsoft.Windows.BadgeNotifications.BadgeNotificationManager.Current;
+            if (unread > 0)
+            {
+                badges.SetBadgeAsCount((uint)unread);
+            }
+            else
+            {
+                badges.ClearBadge();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Updating the taskbar badge failed", ex);
         }
     }
 
@@ -384,7 +466,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Updating the tray icon failed: {ex}");
+            Log.Error("Updating the tray icon failed", ex);
         }
     }
 
@@ -395,8 +477,4 @@ public sealed partial class MainWindow : Window
         TrayIcon?.Dispose();
         Close();
     }
-
-    private void TrayOpen_Click(object sender, RoutedEventArgs e) => ShowAndActivate();
-
-    private void TrayExit_Click(object sender, RoutedEventArgs e) => App.ExitApplication();
 }

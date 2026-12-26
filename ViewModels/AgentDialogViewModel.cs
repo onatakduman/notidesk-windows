@@ -218,9 +218,19 @@ public partial class AgentDialogViewModel : ObservableObject
     {
         var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
         package.SetText(Snippet);
-        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
-        Status = Loc.S("Agent_Copied");
-        StatusIsError = false;
+        try
+        {
+            // Fails while another program holds the clipboard.
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+            Status = Loc.S("Agent_Copied");
+            StatusIsError = false;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Copying failed", ex);
+            Status = ex.Message;
+            StatusIsError = true;
+        }
     }
 
     /// <summary>Publishes a test message to the topic (subscribing happens on Done).</summary>

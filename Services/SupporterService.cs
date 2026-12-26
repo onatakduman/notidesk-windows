@@ -36,26 +36,34 @@ public sealed class SupporterService
         {
             if (_context is null)
             {
-                _context = StoreContext.GetDefault();
+                var context = StoreContext.GetDefault();
                 // Desktop (Win32) apps must give the Store a window for its purchase UI.
-                WinRT.Interop.InitializeWithWindow.Initialize(_context, App.WindowHandle);
+                WinRT.Interop.InitializeWithWindow.Initialize(context, App.WindowHandle);
+                _context = context;
             }
             return _context;
         }
     }
 
-    /// <summary>Loads the add-on and the user's license. Never throws.</summary>
+    /// <summary>
+    /// Loads the add-on and the user's license. Never throws. Needs the main window, so
+    /// don't call it while the window is being created: the card never showed in 1.1.0.
+    /// </summary>
     public async Task LoadAsync()
     {
         try
         {
             var result = await Context.GetStoreProductsAsync(new[] { "Durable" }, new[] { StoreId });
             _product = result.ExtendedError is null && result.Products.TryGetValue(StoreId, out var p) ? p : null;
+            if (result.ExtendedError is { } error)
+            {
+                Log.Info($"The Store did not return the supporter add-on (0x{error.HResult:X8}).");
+            }
             IsSupporter = _product?.IsInUserCollection == true || await HasLicenseAsync();
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Supporter add-on lookup failed: {ex.Message}");
+            Log.Error("Supporter add-on lookup failed", ex);
             _product = null;
         }
     }
@@ -89,7 +97,7 @@ public sealed class SupporterService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Supporter purchase failed: {ex.Message}");
+            Log.Error("Supporter purchase failed", ex);
             return Loc.S("Supporter_PurchaseFailed");
         }
     }

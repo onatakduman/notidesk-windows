@@ -66,7 +66,7 @@ public static class ImageLoader
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Image download failed ({url.Host}): {ex.Message}");
+            Log.Error($"Image download failed ({url.Host})", ex);
             return null;
         }
     }

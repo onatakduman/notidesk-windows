@@ -17,6 +17,15 @@ public sealed partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        // The pane is created with the window but shown later. Ask the Store only then:
+        // it needs the finished window, and a failed (offline) lookup is tried again.
+        RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
+        {
+            if (Visibility == Visibility.Visible)
+            {
+                _ = ViewModel.EnsureSupporterLoadedAsync();
+            }
+        });
         Loaded += (_, _) =>
         {
             ViewModel.RefreshNotificationPermission();
@@ -82,7 +91,7 @@ public sealed partial class SettingsView : UserControl
         }
         catch (System.Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Opening notification settings failed: {ex.Message}");
+            Log.Error("Opening notification settings failed", ex);
         }
     }
 
@@ -90,7 +99,7 @@ public sealed partial class SettingsView : UserControl
     {
         if (sender is FrameworkElement { DataContext: Subscription sub })
         {
-            ViewModel.UnsubscribeCommand.Execute(sub);
+            TopicMenu.ConfirmUnsubscribe(sub);
         }
     }
 
@@ -105,7 +114,7 @@ public sealed partial class SettingsView : UserControl
     private async void AddCredential_Click(object sender, RoutedEventArgs e)
     {
         ViewModel.BeginAddCredentialCommand.Execute(null);
-        await new CredentialDialog(ViewModel) { XamlRoot = XamlRoot }.ShowAsync();
+        await Dialogs.ShowAsync(new CredentialDialog(ViewModel));
     }
 
     private async void EditCredential_Click(object sender, RoutedEventArgs e)
@@ -113,7 +122,7 @@ public sealed partial class SettingsView : UserControl
         if (sender is FrameworkElement { DataContext: ServerCredential cred })
         {
             ViewModel.EditCredentialCommand.Execute(cred);
-            await new CredentialDialog(ViewModel) { XamlRoot = XamlRoot }.ShowAsync();
+            await Dialogs.ShowAsync(new CredentialDialog(ViewModel));
         }
     }
 }

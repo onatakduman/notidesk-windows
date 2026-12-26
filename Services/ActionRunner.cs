@@ -35,15 +35,15 @@ public static class ActionRunner
                 ok = await SendHttpAsync(action);
                 break;
             case "copy":
-                ok = CopyToClipboard(action.Value);
+                ok = CopyToClipboard(string.IsNullOrEmpty(action.Value) ? action.Body : action.Value);
                 break;
             default:
                 return;
         }
 
-        if (ok && action.Clear && !string.IsNullOrEmpty(message?.Id))
+        if (ok && action.Clear && message is not null)
         {
-            await App.Notifications.RemoveAsync(message!.Id);
+            await App.Notifications.RemoveAsync(message);
         }
     }
 
@@ -82,7 +82,6 @@ public static class ActionRunner
             }
 
             using var response = await Client.SendAsync(request);
-            Debug.WriteLine($"HTTP action '{label}' -> {(int)response.StatusCode}");
             if (!response.IsSuccessStatusCode)
             {
                 App.Notifications.ShowInfo(
@@ -94,7 +93,7 @@ public static class ActionRunner
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"HTTP action failed: {ex.Message}");
+            Log.Error("HTTP action failed", ex);
             App.Notifications.ShowInfo(Loc.F("Action_Failed", label), ex.Message);
             return false;
         }
@@ -117,7 +116,7 @@ public static class ActionRunner
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Clipboard copy failed: {ex.Message}");
+            Log.Error("Clipboard copy failed", ex);
             return false;
         }
     }
