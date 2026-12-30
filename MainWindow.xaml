@@ -159,6 +159,7 @@
                     Margin="8,8,8,4"
                     HorizontalAlignment="Stretch"
                     AutomationProperties.AutomationId="SubscribeButton"
+                    x:Uid="Btn_Subscribe"
                     Click="Subscribe_Click"
                     Style="{StaticResource AccentButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -170,6 +171,7 @@
                 <ListView
                     x:Name="TopicList"
                     ContextRequested="TopicList_ContextRequested"
+                    KeyDown="TopicList_KeyDown"
                     Grid.Row="1"
                     Padding="4,4"
                     ItemContainerTransitions="{x:Null}"
@@ -193,6 +195,7 @@
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Left"
                         AutomationProperties.AutomationId="PublishButton"
+                        x:Uid="Btn_Publish"
                         Click="Publish_Click">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
@@ -219,6 +222,7 @@
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Left"
                         AutomationProperties.AutomationId="ConnectAgentButton"
+                        x:Uid="Btn_ConnectAgent"
                         Click="ConnectAgent_Click"
                         Style="{StaticResource SubtleButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="12">
@@ -230,6 +234,7 @@
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Left"
                         AutomationProperties.AutomationId="SettingsButton"
+                        x:Uid="Btn_Settings"
                         Click="Settings_Click"
                         Style="{StaticResource SubtleButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="12">
@@ -243,6 +248,8 @@
             <!--  Content: topic feed or settings  -->
             <Grid Grid.Column="1">
                 <views:TopicView
+                    x:Name="Feed"
+                    PublishFileRequested="Feed_PublishFileRequested"
                     PublishRequested="Feed_PublishRequested"
                     TopicMenuRequested="Feed_TopicMenuRequested"
                     Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.ShowContent), Mode=OneWay}" />

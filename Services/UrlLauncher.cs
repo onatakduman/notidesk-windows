@@ -25,6 +25,10 @@ public static class UrlLauncher
         uri is { IsAbsoluteUri: true } &&
         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
+    /// <summary>True when the text is a usable server address (http or https, with a host).</summary>
+    public static bool IsWebAddress(string? text) =>
+        Uri.TryCreate(text?.Trim(), UriKind.Absolute, out var uri) && IsWeb(uri) && uri.Host.Length > 0;
+
     /// <summary>Parses <paramref name="url"/> and returns it only if it is safe to open.</summary>
     public static Uri? ToSafeUri(string? url) =>
         Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) && IsSafe(uri) ? uri : null;

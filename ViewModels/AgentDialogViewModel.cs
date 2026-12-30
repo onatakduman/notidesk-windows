@@ -301,7 +301,7 @@ public partial class AgentDialogViewModel : ObservableObject
     private void AddServer(string? url)
     {
         var u = (url ?? string.Empty).Trim().TrimEnd('/');
-        if (u.Length > 0 && !_servers.Any(s => ServerCredential.SameServer(s, u)))
+        if (UrlLauncher.IsWebAddress(u) && !_servers.Any(s => ServerCredential.SameServer(s, u)))
         {
             _servers.Add(u);
         }

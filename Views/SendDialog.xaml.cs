@@ -1,7 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using NtfyDesktop.ViewModels;
-using Windows.Storage.Pickers;
 
 namespace NtfyDesktop.Views;
 
@@ -10,10 +9,14 @@ public sealed partial class SendDialog : ContentDialog
 {
     public SendDialogViewModel ViewModel { get; }
 
-    public SendDialog(string? server, string? topic)
+    public SendDialog(string? server, string? topic, string? filePath = null)
     {
-        ViewModel = new SendDialogViewModel(server, topic);
+        ViewModel = new SendDialogViewModel(server, topic) { LocalFilePath = filePath ?? string.Empty };
         InitializeComponent();
+        // The form was wider than the smallest window.
+        FormPanel.Width = System.Math.Clamp((App.Window.Content?.XamlRoot?.Size.Width ?? 800) - 80, 400, 680);
+        // "Cancel" while a file is on its way stops the upload.
+        Closed += (_, _) => ViewModel.CancelPublish();
         PrimaryButtonClick += OnPrimaryButtonClick;
         PreviewKeyDown += OnPreviewKeyDown;
     }
@@ -28,6 +31,21 @@ public sealed partial class SendDialog : ContentDialog
             return;
         }
         e.Handled = true;
+        await PublishAndCloseAsync();
+    }
+
+    /// <summary>
+    /// The dialog stays usable while it sends (no deferral, which would also block "Cancel"
+    /// during a long upload) and closes itself once the message is out.
+    /// </summary>
+    private async void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+    {
+        args.Cancel = true;
+        await PublishAndCloseAsync();
+    }
+
+    private async System.Threading.Tasks.Task PublishAndCloseAsync()
+    {
         try
         {
             if (await ViewModel.PublishAsync())
@@ -41,43 +59,22 @@ public sealed partial class SendDialog : ContentDialog
         }
     }
 
-    private async void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+    private async void BrowseFile_Click(object sender, RoutedEventArgs e)
     {
-        var deferral = args.GetDeferral();
-        try
+        if (await FileDrop.PickAsync() is { } path)
         {
-            args.Cancel = !await ViewModel.PublishAsync();
-        }
-        catch (System.Exception ex)
-        {
-            Services.Log.Error("Publishing failed", ex);
-            args.Cancel = true;
-        }
-        finally
-        {
-            // Without this the dialog would stay open and dead.
-            deferral.Complete();
+            ViewModel.LocalFilePath = path;
         }
     }
 
-    private async void BrowseFile_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-            picker.FileTypeFilter.Add("*");
-            // Pickers need the owning window's HWND in WinUI 3.
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, App.WindowHandle);
+    private void Form_DragOver(object sender, DragEventArgs e) =>
+        FileDrop.Accept(e, Services.Loc.S("Drop_Attach"));
 
-            var file = await picker.PickSingleFileAsync();
-            if (file is not null)
-            {
-                ViewModel.LocalFilePath = file.Path;
-            }
-        }
-        catch (System.Exception ex)
+    private async void Form_Drop(object sender, DragEventArgs e)
+    {
+        if (await FileDrop.PathAsync(e) is { } path)
         {
-            Services.Log.Error("Choosing a file failed", ex);
+            ViewModel.LocalFilePath = path;
         }
     }
 

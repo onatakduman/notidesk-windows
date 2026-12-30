@@ -7,9 +7,13 @@
     xmlns:helpers="using:NtfyDesktop.Views"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:NtfyDesktop.Models"
+    AllowDrop="True"
+    DragOver="Feed_DragOver"
+    Drop="Feed_Drop"
     mc:Ignorable="d">
 
-    <Grid>
+    <!--  The background makes the whole pane a drop target, not only its controls.  -->
+    <Grid Background="Transparent">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -48,6 +52,7 @@
                     Orientation="Horizontal"
                     Spacing="4">
                     <AutoSuggestBox
+                        x:Name="SearchInput"
                         x:Uid="SearchBox"
                         Width="240"
                         Margin="0,0,8,0"
@@ -60,6 +65,7 @@
                         Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.HasSubscriptions), Mode=OneWay}" />
                     <Button
                         AutomationProperties.AutomationId="MuteButton"
+                        AutomationProperties.Name="{x:Bind helpers:XamlHelpers.MuteTooltip(ViewModel.SelectedIsMuted), Mode=OneWay}"
                         Click="Mute_Click"
                         Style="{StaticResource SubtleButtonStyle}"
                         ToolTipService.ToolTip="{x:Bind helpers:XamlHelpers.MuteTooltip(ViewModel.SelectedIsMuted), Mode=OneWay}"
@@ -67,11 +73,21 @@
                         <FontIcon FontSize="16" Glyph="{x:Bind helpers:XamlHelpers.MuteGlyph(ViewModel.SelectedIsMuted), Mode=OneWay}" />
                     </Button>
                     <Button
+                        x:Uid="Topic_MarkAllRead"
+                        AutomationProperties.AutomationId="MarkAllReadButton"
+                        Click="MarkAllRead_Click"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        ToolTipService.ToolTip="Mark all as read"
+                        Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.CanMarkAllRead), Mode=OneWay}">
+                        <FontIcon FontSize="16" Glyph="&#xE8C3;" />
+                    </Button>
+                    <Button
                         x:Uid="Topic_ClearAllNotificationsShown"
                         AutomationProperties.AutomationId="ClearButton"
                         Click="Clear_Click"
                         Style="{StaticResource SubtleButtonStyle}"
-                        ToolTipService.ToolTip="Clear all notifications shown here">
+                        ToolTipService.ToolTip="Clear all notifications shown here"
+                        Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.HasMessages), Mode=OneWay}">
                         <FontIcon FontSize="16" Glyph="&#xE74D;" />
                     </Button>
                     <Button
@@ -115,6 +131,7 @@
                     TextWrapping="Wrap" />
                 <Button
                     HorizontalAlignment="Center"
+                    x:Uid="Btn_Subscribe"
                     Click="SubscribeEmpty_Click"
                     Style="{StaticResource AccentButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -230,6 +247,7 @@
                 <Button
                     HorizontalAlignment="Center"
                     AutomationProperties.AutomationId="EmptyPublishButton"
+                    x:Uid="Btn_Publish"
                     Click="EmptyPublish_Click"
                     Style="{StaticResource AccentButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -454,6 +472,7 @@
                                             -->
                                             <HyperlinkButton
                                                 Padding="0"
+                                                AutomationProperties.Name="{x:Bind ClickLabel}"
                                                 Click="ClickLink_Click"
                                                 ToolTipService.ToolTip="{x:Bind ClickUrl}"
                                                 Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(HasClick)}">
@@ -478,7 +497,7 @@
                                                 </ItemsControl.ItemsPanel>
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="models:NtfyAction">
-                                                        <Button Click="Action_Click" ToolTipService.ToolTip="{x:Bind Tooltip}">
+                                                        <Button AutomationProperties.Name="{x:Bind DisplayLabel}" Click="Action_Click" ToolTipService.ToolTip="{x:Bind Tooltip}">
                                                             <TextBlock
                                                                 MaxWidth="280"
                                                                 Text="{x:Bind DisplayLabel}"
@@ -534,8 +553,10 @@
                         PlaceholderText="Title"
                         Text="{x:Bind ViewModel.ComposeTitle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <ComboBox
+                        x:Uid="Topic_Priority"
                         Grid.Column="1"
                         MinWidth="130"
+                        AutomationProperties.Name="Priority"
                         SelectedIndex="{x:Bind ViewModel.ComposePriorityIndex, Mode=TwoWay}">
                         <ComboBoxItem x:Uid="Topic_Min" Content="Min" />
                         <ComboBoxItem x:Uid="Topic_Low" Content="Low" />
@@ -553,9 +574,19 @@
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
+                    <Button
+                        x:Uid="Topic_AttachFile"
+                        Grid.Column="1"
+                        VerticalAlignment="Bottom"
+                        AutomationProperties.AutomationId="ComposeAttach"
+                        Click="Attach_Click"
+                        ToolTipService.ToolTip="Attach a file">
+                        <FontIcon FontSize="14" Glyph="&#xE723;" />
+                    </Button>
                     <ToggleButton
                         x:Uid="Topic_MoreOptions"
                         Grid.Column="0"
@@ -566,7 +597,7 @@
                     </ToggleButton>
                     <TextBox
                         x:Uid="Topic_TypeAMessageHere"
-                        Grid.Column="1"
+                        Grid.Column="2"
                         x:Name="ComposeBox"
                         MaxHeight="112"
                         AcceptsReturn="True"
@@ -578,7 +609,7 @@
                         TextWrapping="Wrap" />
                     <Button
                         x:Uid="Topic_Send"
-                        Grid.Column="2"
+                        Grid.Column="3"
                         VerticalAlignment="Bottom"
                         AutomationProperties.AutomationId="ComposeSend"
                         Click="Send_Click"

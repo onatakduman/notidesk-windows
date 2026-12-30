@@ -56,6 +56,17 @@ public partial class NavEntry : ObservableObject
 
     public bool IsTopic => Kind == NavEntryKind.Topic;
 
+    /// <summary>What a screen reader says for the row: name, unread messages, connection.</summary>
+    public override string ToString()
+    {
+        if (IsHeader)
+        {
+            return HeaderText;
+        }
+        var text = HasUnread ? Title + ", " + Loc.F("Sidebar_Unread", UnreadCount) : Title;
+        return IsTopic ? text + ", " + StatusText : text;
+    }
+
     public string HeaderText => _headerText ?? string.Empty;
 
     [ObservableProperty]

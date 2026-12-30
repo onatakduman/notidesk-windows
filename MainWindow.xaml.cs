@@ -44,7 +44,7 @@ public sealed partial class MainWindow : Window
     private const uint WM_QUERYENDSESSION = 0x0011;
     private const uint WM_ENDSESSION = 0x0016;
     private const int MinLogicalWidth = 720;
-    private const int MinLogicalHeight = 560;
+    private const int MinLogicalHeight = 480;
 
     private delegate IntPtr SubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, IntPtr uIdSubclass, IntPtr dwRefData);
 
@@ -102,8 +102,7 @@ public sealed partial class MainWindow : Window
         ApplyTheme(App.Settings.Theme);
 
         var hwnd = Win32Interop.GetWindowFromWindowId(AppWindow.Id);
-        var scale = GetDpiForWindow(hwnd) / 96.0;
-        AppWindow.Resize(new SizeInt32((int)(1180 * scale), (int)(800 * scale)));
+        PlaceWindow(GetDpiForWindow(hwnd) / 96.0);
 
         // Enforce a minimum window size.
         _subclassProc = WindowSubclass;
@@ -120,10 +119,19 @@ public sealed partial class MainWindow : Window
                 _active &= sender.IsVisible;
                 ViewModel.SetWindowState(sender.IsVisible, _active);
             }
+            if (args.DidPositionChange || args.DidSizeChange || args.DidPresenterChange)
+            {
+                RememberPlacement();
+            }
         };
         Activated += (_, args) =>
         {
             _active = args.WindowActivationState != WindowActivationState.Deactivated;
+            if (_active && _maximizeWhenShown)
+            {
+                _maximizeWhenShown = false;
+                (AppWindow.Presenter as OverlappedPresenter)?.Maximize();
+            }
             ViewModel.SetWindowState(AppWindow.IsVisible, _active);
         };
         ViewModel.SetWindowState(AppWindow.IsVisible, false);
@@ -142,6 +150,61 @@ public sealed partial class MainWindow : Window
         };
         // The sidebar ListView's SelectedItem is bound TwoWay to ViewModel.SelectedEntry,
         // so programmatic selection changes flow automatically — no manual sync needed.
+    }
+
+    // --- Window position ---
+
+    /// <summary>Maximizing shows a window, which a start in the tray must not do: wait until it is shown.</summary>
+    private bool _maximizeWhenShown;
+
+    /// <summary>
+    /// Puts the window where it was last, or at its default size. Always inside the screen's
+    /// work area: the default didn't fit small or strongly scaled screens, and the screen of
+    /// the last run may be gone.
+    /// </summary>
+    private void PlaceWindow(double scale)
+    {
+        try
+        {
+            var saved = App.Settings.Window is { Width: > 0, Height: > 0 } w ? w : null;
+            var bounds = saved is not null
+                ? new RectInt32(saved.X, saved.Y, saved.Width, saved.Height)
+                : new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, (int)(1180 * scale), (int)(800 * scale));
+            var work = DisplayArea.GetFromRect(bounds, DisplayAreaFallback.Nearest).WorkArea;
+            var width = Math.Min(bounds.Width, work.Width);
+            var height = Math.Min(bounds.Height, work.Height);
+            AppWindow.MoveAndResize(new RectInt32(
+                Math.Clamp(bounds.X, work.X, work.X + work.Width - width),
+                Math.Clamp(bounds.Y, work.Y, work.Y + work.Height - height),
+                width,
+                height));
+            _maximizeWhenShown = saved?.Maximized == true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Placing the window failed", ex);
+        }
+    }
+
+    /// <summary>Keeps the settings' copy current; it is written when the window closes or the app exits.</summary>
+    private void RememberPlacement()
+    {
+        if (_maximizeWhenShown || !AppWindow.IsVisible || AppWindow.Presenter is not OverlappedPresenter presenter)
+        {
+            return;
+        }
+        if (presenter.State == OverlappedPresenterState.Maximized)
+        {
+            if (App.Settings.Window is { Maximized: false } normal)
+            {
+                App.Settings.Window = normal with { Maximized = true };
+            }
+        }
+        else if (presenter.State == OverlappedPresenterState.Restored)
+        {
+            var (position, size) = (AppWindow.Position, AppWindow.Size);
+            App.Settings.Window = new WindowPlacement(position.X, position.Y, size.Width, size.Height, Maximized: false);
+        }
     }
 
     /// <summary>Applies the persisted theme to the window's root element.</summary>
@@ -207,14 +270,22 @@ public sealed partial class MainWindow : Window
         Add(Windows.System.VirtualKey.N, ctrl, Subscribe);
         Add(Windows.System.VirtualKey.N, ctrl | Windows.System.VirtualKeyModifiers.Shift, Publish);
         Add(comma, ctrl, () => ViewModel.ShowSettings = true);
+        Add(Windows.System.VirtualKey.F, ctrl, () =>
+        {
+            ViewModel.ShowSettings = false;
+            Feed.FocusSearch();
+        });
     }
 
     private static void Subscribe() => _ = Dialogs.ShowAsync(new SubscribeDialog());
 
-    private void Publish()
+    private void Publish() => Publish(null);
+
+    /// <summary>Opens the publish dialog, with a file already attached if one was dropped or chosen.</summary>
+    private void Publish(string? filePath)
     {
         var sub = ViewModel.SelectedSubscription;
-        _ = Dialogs.ShowAsync(new SendDialog(sub?.ServerUrl ?? App.Settings.DefaultServerUrl, sub?.Topic));
+        _ = Dialogs.ShowAsync(new SendDialog(sub?.ServerUrl ?? App.Settings.DefaultServerUrl, sub?.Topic, filePath));
     }
 
     private void Subscribe_Click(object sender, RoutedEventArgs e) => Subscribe();
@@ -288,6 +359,20 @@ public sealed partial class MainWindow : Window
 
     private void Feed_PublishRequested(object? sender, EventArgs e) => Publish();
 
+    private void Feed_PublishFileRequested(object? sender, string filePath) => Publish(filePath);
+
+    /// <summary>
+    /// Enter on the topic that is already selected leaves Settings, like a click does.
+    /// </summary>
+    private void TopicList_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter && ViewModel.ShowSettings &&
+            e.OriginalSource is ListViewItem { Content: NavEntry { IsHeader: false } })
+        {
+            ViewModel.ShowSettings = false;
+        }
+    }
+
     // --- Tray / window visibility ---
 
     private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -303,6 +388,7 @@ public sealed partial class MainWindow : Window
         {
             // Hide to tray instead of exiting; background streaming keeps running.
             AppWindow.Hide();
+            _ = App.Persistence.SaveSettingsAsync(App.Settings); // the window's position
             return;
         }
 
@@ -316,7 +402,8 @@ public sealed partial class MainWindow : Window
     public void ShowAndActivate()
     {
         AppWindow.Show();
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        // Only out of the taskbar: this also turned a maximized window back to normal.
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
         {
             presenter.Restore();
         }
@@ -339,13 +426,16 @@ public sealed partial class MainWindow : Window
         _trayIcon = AppIcon.LoadTrayIcon();
         if (_trayIcon is not null)
         {
-            TrayIcon.Icon = _trayIcon;
+            TrayIcon.Icon = (System.Drawing.Icon)_trayIcon.Clone(); // see SetTrayUnread
         }
         ViewModel.UnreadTotalChanged += total =>
         {
             SetTrayUnread(total > 0);
             SetTaskbarBadge(total);
         };
+
+        // The badge of the last run stays on the taskbar button until it is cleared.
+        SetTaskbarBadge(0);
 
         // The menu is a plain Windows menu, built when it opens. The library's XAML menu
         // keeps a second hidden window alive and can crash the app at sign-in while
@@ -459,10 +549,12 @@ public sealed partial class MainWindow : Window
                 return;
             }
         }
-        _trayShowsUnread = unread;
         try
         {
-            TrayIcon.Icon = unread ? _trayIconUnread : _trayIcon;
+            // Always a copy: H.NotifyIcon disposes the icon it replaces, so the normal icon
+            // couldn't come back after the first unread message.
+            TrayIcon.Icon = (System.Drawing.Icon)(unread ? _trayIconUnread! : _trayIcon).Clone();
+            _trayShowsUnread = unread;
         }
         catch (Exception ex)
         {

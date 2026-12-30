@@ -156,10 +156,10 @@
     <value>Kaydet</value>
   </data>
   <data name="Credential_AddTitle" xml:space="preserve">
-    <value>Kullanıcı ekle</value>
+    <value>Hesap ekle</value>
   </data>
   <data name="Credential_EditTitle" xml:space="preserve">
-    <value>Kullanıcıyı düzenle</value>
+    <value>Hesabı düzenle</value>
   </data>
   <data name="Credential_ErrorToken" xml:space="preserve">
     <value>Erişim belirteci gerekli.</value>
@@ -384,13 +384,13 @@
     <value>Ekle</value>
   </data>
   <data name="Settings_ADesktopClientFor.Text" xml:space="preserve">
-    <value>Şunun için bir masaüstü istemcisi:</value>
+    <value>Masaüstü istemcisi:</value>
   </data>
   <data name="Settings_Appearance.Text" xml:space="preserve">
     <value>Görünüm</value>
   </data>
   <data name="Settings_Authentication.Text" xml:space="preserve">
-    <value>Kimlik doğrulama</value>
+    <value>Hesaplar</value>
   </data>
   <data name="Settings_BackgroundNotifications.Text" xml:space="preserve">
     <value>Arka plan bildirimleri</value>
@@ -432,7 +432,7 @@
     <value>Düşük ve üstü</value>
   </data>
   <data name="Settings_MaximumStoredMessages.Text" xml:space="preserve">
-    <value>Saklanan en fazla mesaj</value>
+    <value>Saklanacak en fazla mesaj sayısı</value>
   </data>
   <data name="Settings_MaxOnly.Content" xml:space="preserve">
     <value>Yalnızca en yüksek</value>
@@ -663,7 +663,7 @@
     <value>Konu</value>
   </data>
   <data name="SubscribeDlg_Topic.PlaceholderText" xml:space="preserve">
-    <value>konum</value>
+    <value>konu-adi</value>
   </data>
   <data name="SubscribeDlg_TopicsMayNotBe.Text" xml:space="preserve">
     <value>Konular parola korumalı olmayabilir; bu yüzden tahmin edilmesi zor bir ad seçin.</value>
@@ -765,7 +765,7 @@
     <value>Abonelikten çık</value>
   </data>
   <data name="Account_Token" xml:space="preserve">
-    <value>erişim anahtarı</value>
+    <value>erişim belirteci</value>
   </data>
   <data name="Account_User" xml:space="preserve">
     <value>kullanıcı</value>
@@ -1054,5 +1054,122 @@
   </data>
   <data name="MsgTopicMenu.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Konu seçenekleri</value>
+  </data>
+  <data name="Http_NoAccess" xml:space="preserve">
+    <value>Sunucu erişimi reddetti (HTTP {0}). Bu konunun oturum bilgilerini kontrol edin.</value>
+  </data>
+  <data name="Http_TooLarge" xml:space="preserve">
+    <value>Dosya bu sunucu için çok büyük ya da yükleme sınırı doldu (HTTP {0}).</value>
+  </data>
+  <data name="Http_TooMany" xml:space="preserve">
+    <value>Bu sunucu için çok fazla istek ya da bağlantı var (HTTP {0}). Daha sonra yeniden deneyin.</value>
+  </data>
+  <data name="Http_Timeout" xml:space="preserve">
+    <value>Sunucu zamanında yanıt vermedi.</value>
+  </data>
+  <data name="Http_Canceled" xml:space="preserve">
+    <value>İptal edildi.</value>
+  </data>
+  <data name="Send_NotConfirmed" xml:space="preserve">
+    <value>Sunucu mesajı onaylamadı. Sunucu adresini kontrol edin: http:// yerine https:// gerekebilir.</value>
+  </data>
+  <data name="Clear_Title" xml:space="preserve">
+    <value>Bildirimleri temizle</value>
+  </data>
+  <data name="Clear_Confirm" xml:space="preserve">
+    <value>{0} mesaj bu bilgisayardan silinsin mi? Bu işlem geri alınamaz.</value>
+  </data>
+  <data name="Clear_ConfirmOne" xml:space="preserve">
+    <value>1 mesaj bu bilgisayardan silinsin mi? Bu işlem geri alınamaz.</value>
+  </data>
+  <data name="Clear_Button" xml:space="preserve">
+    <value>Sil</value>
+  </data>
+  <data name="Sidebar_Unread" xml:space="preserve">
+    <value>{0} okunmamış</value>
+  </data>
+  <data name="Drop_SendTo" xml:space="preserve">
+    <value>Gönder: {0}</value>
+  </data>
+  <data name="Drop_Send" xml:space="preserve">
+    <value>Bildirim olarak gönder</value>
+  </data>
+  <data name="Drop_Attach" xml:space="preserve">
+    <value>Ekle</value>
+  </data>
+  <data name="Drop_OnlyOne" xml:space="preserve">
+    <value>Bir mesaja tek dosya eklenebilir. Dosyaları tek tek bırakın.</value>
+  </data>
+  <data name="Drop_NotAFile" xml:space="preserve">
+    <value>Bu öğe eklenemez. Klasör değil, dosya bırakın.</value>
+  </data>
+  <data name="Settings_DefaultServerInvalid.Text" xml:space="preserve">
+    <value>Kaydedilmedi: https:// veya http:// ile başlayan bir adres girin.</value>
+  </data>
+  <data name="Topic_MarkAllRead.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Tümünü okundu say</value>
+  </data>
+  <data name="Topic_AttachFile.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Dosya ekle</value>
+  </data>
+  <data name="Topic_Priority.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Öncelik</value>
+  </data>
+  <data name="MainWindow_More.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Diğer</value>
+  </data>
+  <data name="PreviewSoundButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sesi çal</value>
+  </data>
+  <data name="RemoveSoundButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sesi kaldır</value>
+  </data>
+  <data name="SendDlg_Clear.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Temizle</value>
+  </data>
+  <data name="Settings_Edit.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Düzenle</value>
+  </data>
+  <data name="Settings_Remove.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Kaldır</value>
+  </data>
+  <data name="Settings_Unsubscribe.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Abonelikten çık</value>
+  </data>
+  <data name="Topic_ClearAllNotificationsShown.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Burada gösterilen tüm bildirimleri temizle</value>
+  </data>
+  <data name="Topic_CopyCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Komutu kopyala</value>
+  </data>
+  <data name="Topic_Delete.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sil</value>
+  </data>
+  <data name="Topic_MoreOptions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Diğer seçenekler</value>
+  </data>
+  <data name="Topic_Send.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Gönder</value>
+  </data>
+  <data name="Topic_MarkAllRead.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tümünü okundu say</value>
+  </data>
+  <data name="Topic_AttachFile.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Dosya ekle</value>
+  </data>
+  <data name="Btn_Subscribe.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Konuya abone ol</value>
+  </data>
+  <data name="Btn_Publish.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Bildirim yayımla</value>
+  </data>
+  <data name="Btn_ConnectAgent.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Bir ajan bağla…</value>
+  </data>
+  <data name="Btn_Settings.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Ayarlar</value>
+  </data>
+  <data name="Send_UploadInterrupted" xml:space="preserve">
+    <value>Yükleme sırasında bağlantı kesildi. Dosya bu sunucu için çok büyük olabilir.</value>
   </data>
 </root>

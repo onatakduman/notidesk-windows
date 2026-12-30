@@ -33,6 +33,9 @@ public sealed partial class TopicView : UserControl
     /// <summary>The user wants to publish to the selected topic (empty state button).</summary>
     public event EventHandler? PublishRequested;
 
+    /// <summary>The user dropped or chose a file to publish; the argument is its path.</summary>
+    public event EventHandler<string>? PublishFileRequested;
+
     /// <summary>The "…" button was clicked; the argument is the element to show the menu at.</summary>
     public event EventHandler<FrameworkElement>? TopicMenuRequested;
 
@@ -152,7 +155,36 @@ public sealed partial class TopicView : UserControl
         }
     }
 
-    private void Clear_Click(object sender, RoutedEventArgs e) => ViewModel.ClearCurrent();
+    private void Clear_Click(object sender, RoutedEventArgs e) =>
+        TopicMenu.ConfirmClear(ViewModel.CurrentMessages.Count, ViewModel.ClearCurrent);
+
+    private void MarkAllRead_Click(object sender, RoutedEventArgs e) => ViewModel.MarkAllRead();
+
+    /// <summary>Ctrl+F.</summary>
+    public void FocusSearch() => SearchInput.Focus(FocusState.Keyboard);
+
+    // --- Files: drag and drop, and the paperclip ---
+
+    private void Feed_DragOver(object sender, DragEventArgs e) =>
+        FileDrop.Accept(e, ViewModel.SelectedSubscription is { } sub
+            ? Loc.F("Drop_SendTo", sub.DisplayLabel)
+            : Loc.S("Drop_Send"));
+
+    private async void Feed_Drop(object sender, DragEventArgs e)
+    {
+        if (await FileDrop.PathAsync(e) is { } path)
+        {
+            PublishFileRequested?.Invoke(this, path);
+        }
+    }
+
+    private async void Attach_Click(object sender, RoutedEventArgs e)
+    {
+        if (await FileDrop.PickAsync() is { } path)
+        {
+            PublishFileRequested?.Invoke(this, path);
+        }
+    }
 
     private void TopicMenu_Click(object sender, RoutedEventArgs e)
     {

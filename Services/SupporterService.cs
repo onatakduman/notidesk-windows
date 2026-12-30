@@ -46,25 +46,29 @@ public sealed class SupporterService
     }
 
     /// <summary>
-    /// Loads the add-on and the user's license. Never throws. Needs the main window, so
+    /// Loads the add-on and the user's license. Never throws; false when the Store could not
+    /// be reached, and then what is already known stays. Needs the main window, so
     /// don't call it while the window is being created: the card never showed in 1.1.0.
     /// </summary>
-    public async Task LoadAsync()
+    public async Task<bool> LoadAsync()
     {
         try
         {
             var result = await Context.GetStoreProductsAsync(new[] { "Durable" }, new[] { StoreId });
-            _product = result.ExtendedError is null && result.Products.TryGetValue(StoreId, out var p) ? p : null;
             if (result.ExtendedError is { } error)
             {
                 Log.Info($"The Store did not return the supporter add-on (0x{error.HResult:X8}).");
+                IsSupporter = IsSupporter || await HasLicenseAsync();
+                return false;
             }
+            _product = result.Products.TryGetValue(StoreId, out var p) ? p : null;
             IsSupporter = _product?.IsInUserCollection == true || await HasLicenseAsync();
+            return true;
         }
         catch (Exception ex)
         {
             Log.Error("Supporter add-on lookup failed", ex);
-            _product = null;
+            return false;
         }
     }
 

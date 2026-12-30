@@ -93,10 +93,11 @@ public partial class SettingsPageViewModel : ObservableObject
         }
     }
 
-    private async Task LoadSupporterAsync()
+    private async Task<bool> LoadSupporterAsync()
     {
-        await App.Supporter.LoadAsync();
+        var reached = await App.Supporter.LoadAsync();
         ApplySupporterState();
+        return reached;
     }
 
     private void ApplySupporterState()
@@ -114,10 +115,10 @@ public partial class SettingsPageViewModel : ObservableObject
     private async Task RestoreSupporterAsync()
     {
         SupporterError = null;
-        await LoadSupporterAsync();
+        var reached = await LoadSupporterAsync();
         if (!IsSupporter)
         {
-            SupporterError = Loc.S("Supporter_NothingToRestore");
+            SupporterError = Loc.S(reached ? "Supporter_NothingToRestore" : "Supporter_NetworkError");
         }
     }
 
@@ -501,8 +502,7 @@ public partial class SettingsPageViewModel : ObservableObject
     public bool ValidateCredential()
     {
         var server = (CredServer ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(server) ||
-            (!server.StartsWith("http://") && !server.StartsWith("https://")))
+        if (!UrlLauncher.IsWebAddress(server))
         {
             CredError = Loc.S("Subscribe_ErrorServerUrl");
             return false;
@@ -540,6 +540,14 @@ public partial class SettingsPageViewModel : ObservableObject
 
         if (_editingCredential is { } existing)
         {
+            var before = new ServerCredential
+            {
+                ServerUrl = existing.ServerUrl,
+                AuthMode = existing.AuthMode,
+                Token = existing.Token,
+                Username = existing.Username,
+                Password = existing.Password,
+            };
             existing.ServerUrl = server;
             existing.AuthMode = mode;
             existing.Token = CredToken ?? string.Empty;
@@ -552,6 +560,7 @@ public partial class SettingsPageViewModel : ObservableObject
                 Credentials[idx] = existing;
             }
             _editingCredential = null;
+            _ = App.Subscriptions.UpdateSignInAsync(before, existing);
         }
         else
         {
@@ -565,6 +574,7 @@ public partial class SettingsPageViewModel : ObservableObject
             };
             Credentials.Add(cred);
             App.Settings.Credentials.Add(cred);
+            _ = App.Subscriptions.UpdateSignInAsync(cred, cred); // topics waiting for a sign-in
         }
 
         OnPropertyChanged(nameof(HasCredentials));
@@ -587,6 +597,10 @@ public partial class SettingsPageViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string DefaultServerUrl { get; set; } = "https://ntfy.sh";
+
+    /// <summary>The typed default server is not an http(s) address, so it isn't saved.</summary>
+    [ObservableProperty]
+    public partial bool DefaultServerInvalid { get; set; }
 
     [ObservableProperty]
     public partial bool NotificationsEnabled { get; set; } = true;
@@ -623,7 +637,13 @@ public partial class SettingsPageViewModel : ObservableObject
 
     partial void OnDefaultServerUrlChanged(string value)
     {
-        App.Settings.DefaultServerUrl = string.IsNullOrWhiteSpace(value) ? "https://ntfy.sh" : value.Trim();
+        var server = string.IsNullOrWhiteSpace(value) ? "https://ntfy.sh" : value.Trim();
+        DefaultServerInvalid = !UrlLauncher.IsWebAddress(server);
+        if (DefaultServerInvalid)
+        {
+            return; // still being typed, or not an address: keep the last good one
+        }
+        App.Settings.DefaultServerUrl = server;
         Persist();
     }
 

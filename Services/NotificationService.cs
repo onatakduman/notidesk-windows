@@ -113,101 +113,153 @@ public sealed class NotificationService
                 body = message.HasAttachment ? "📎 " + message.AttachmentLabel : Loc.S("Toast_NewMessage");
             }
 
-            var builder = new AppNotificationBuilder()
-                .AddText(PlainText.ForToast(message.GetEmojiPrefix() + (hasTitle ? message.Title!.Trim() : topicName), 200))
-                .AddText(PlainText.ForToast(body, 1000));
-
-            if (message.HasTextTags)
-            {
-                // Emoji tags are already in front of the title.
-                builder.AddText(PlainText.ForToast(string.Join(' ', message.TextTags.Select(t => "#" + t)), 200));
-            }
-            if (hasTitle)
-            {
-                // Which topic it came from, in small print.
-                builder.SetAttributionText(PlainText.ForToast(topicName, 100));
-            }
-
-            // Icon as the app-logo override; image attachments as an inline image.
             // Only web images: these URLs come from whoever published the message.
-            if (await ToastImageAsync(message, message.IconUri) is { } icon)
-            {
-                builder.SetAppLogoOverride(icon, AppNotificationImageCrop.Circle);
-            }
-            if (message.HasImageAttachment && await ToastImageAsync(message, message.AttachmentUri) is { } image)
-            {
-                builder.SetInlineImage(image);
-            }
+            var icon = await ToastImageAsync(message, message.IconUri);
+            var image = message.HasImageAttachment ? await ToastImageAsync(message, message.AttachmentUri) : null;
+            var quiet = message.Priority <= 2 || (message.Priority < 4 && IsBurst());
 
-            // Action buttons. "view" opens its URL straight from the toast; "http" and
-            // "copy" come back to the app (OnNotificationInvoked) with the message ID and
-            // action index, and run there. ntfy allows at most 3 actions per message.
-            var count = 0;
-            if (message.HasActions)
+            // Windows drops a toast over 5 KB without a word. Long links, buttons and text
+            // that isn't plain Latin add up: shorten until it fits.
+            foreach (var (bodyLength, extras) in new[] { (1000, true), (300, true), (300, false) })
             {
-                for (var i = 0; i < message.Actions!.Count && count < 3; i++)
+                try
                 {
-                    var action = message.Actions[i];
-                    var label = PlainText.ForToast(string.IsNullOrWhiteSpace(action.Label) ? Loc.S("Action_Open") : action.Label, 60);
-                    switch (action.Action?.Trim().ToLowerInvariant())
+                    var toast = Build(message, topicName, hasTitle, body, icon, image, quiet, bodyLength, extras);
+                    if (System.Text.Encoding.UTF8.GetByteCount(toast.Payload) <= MaxToastBytes)
                     {
-                        case "view" when UrlLauncher.ToSafeUri(action.Url) is { } aUri:
-                            builder.AddButton(new AppNotificationButton(label).SetInvokeUri(aUri));
-                            count++;
-                            break;
-                        case "http" or "copy" when !string.IsNullOrEmpty(message.Id):
-                            builder.AddButton(new AppNotificationButton(label)
-                                .AddArgument(ActionArg, i.ToString(CultureInfo.InvariantCulture))
-                                .AddArgument(MessageArg, message.Id));
-                            count++;
-                            break;
+                        Enqueue(toast);
+                        return;
                     }
                 }
+                catch (Exception ex) when (extras)
+                {
+                    Log.Info($"A toast could not be built, trying a shorter one: {ex.GetType().Name}");
+                }
             }
-
-            ApplyUrgency(builder, message.Priority, hasButtons: count > 0);
-
-            if (message.Priority <= 2)
-            {
-                builder.MuteAudio(); // ntfy: min and low priority arrive quietly
-            }
-            else
-            {
-                ApplyAudio(builder, App.Settings.SoundKeyForPriority(message.Priority));
-            }
-
-            if (UrlLauncher.ToSafeUri(message.Click) is not null)
-            {
-                builder.AddArgument(ClickArg, message.Click);
-            }
-            builder.AddArgument(ServerArg, message.ServerUrl).AddArgument(TopicArg, message.Topic);
-
-            var notification = builder.BuildNotification();
-
-            // Lets an action with "clear" remove this toast from Action Center.
-            if (!string.IsNullOrEmpty(message.Id) && message.Id.Length <= 64)
-            {
-                notification.Tag = message.Id;
-            }
-            // Lets reading a topic in the app remove its toasts.
-            notification.Group = GroupFor(message.ServerUrl, message.Topic);
-
-            if (message.Priority <= 2)
-            {
-                notification.SuppressDisplay = true; // straight to Action Center, no popup
-            }
-            else if (message.Priority >= 4)
-            {
-                // High and max priority: shown ahead of other toasts in Action Center.
-                notification.Priority = AppNotificationPriority.High;
-            }
-
-            Enqueue(notification);
         }
         catch (Exception ex)
         {
             Log.Error("Show notification failed", ex);
         }
+    }
+
+    private const int MaxToastBytes = 5000;
+
+    private readonly Queue<DateTime> _recentToasts = new();
+
+    /// <summary>
+    /// True when several toasts were shown in the last seconds. Windows shows them one after
+    /// another, so after a night offline they kept popping up for minutes; the rest goes
+    /// straight to the notification center. UI thread.
+    /// </summary>
+    private bool IsBurst()
+    {
+        var now = DateTime.UtcNow;
+        while (_recentToasts.Count > 0 && now - _recentToasts.Peek() > TimeSpan.FromSeconds(15))
+        {
+            _recentToasts.Dequeue();
+        }
+        if (_recentToasts.Count >= 5)
+        {
+            return true;
+        }
+        _recentToasts.Enqueue(now);
+        return false;
+    }
+
+    private static AppNotification Build(
+        NtfyMessage message, string topicName, bool hasTitle, string body,
+        Uri? icon, Uri? image, bool quiet, int bodyLength, bool extras)
+    {
+        var builder = new AppNotificationBuilder()
+            .AddText(PlainText.ForToast(message.GetEmojiPrefix() + (hasTitle ? message.Title!.Trim() : topicName), 200))
+            .AddText(PlainText.ForToast(body, bodyLength));
+
+        if (message.HasTextTags)
+        {
+            // Emoji tags are already in front of the title.
+            builder.AddText(PlainText.ForToast(string.Join(' ', message.TextTags.Select(t => "#" + t)), 200));
+        }
+        if (hasTitle)
+        {
+            // Which topic it came from, in small print.
+            builder.SetAttributionText(PlainText.ForToast(topicName, 100));
+        }
+
+        // Icon as the app-logo override; image attachments as an inline image.
+        if (icon is not null && extras)
+        {
+            builder.SetAppLogoOverride(icon, AppNotificationImageCrop.Circle);
+        }
+        if (image is not null && extras)
+        {
+            builder.SetInlineImage(image);
+        }
+
+        // Action buttons. "view" opens its URL straight from the toast; "http" and
+        // "copy" come back to the app (OnNotificationInvoked) with the message ID and
+        // action index, and run there. ntfy allows at most 3 actions per message.
+        var count = 0;
+        if (message.HasActions && extras)
+        {
+            for (var i = 0; i < message.Actions!.Count && count < 3; i++)
+            {
+                var action = message.Actions[i];
+                var label = PlainText.ForToast(string.IsNullOrWhiteSpace(action.Label) ? Loc.S("Action_Open") : action.Label, 60);
+                switch (action.Action?.Trim().ToLowerInvariant())
+                {
+                    case "view" when UrlLauncher.ToSafeUri(action.Url) is { } aUri:
+                        builder.AddButton(new AppNotificationButton(label).SetInvokeUri(aUri));
+                        count++;
+                        break;
+                    case "http" or "copy" when !string.IsNullOrEmpty(message.Id):
+                        builder.AddButton(new AppNotificationButton(label)
+                            .AddArgument(ActionArg, i.ToString(CultureInfo.InvariantCulture))
+                            .AddArgument(MessageArg, message.Id));
+                        count++;
+                        break;
+                }
+            }
+        }
+
+        ApplyUrgency(builder, message.Priority, hasButtons: count > 0);
+
+        if (quiet)
+        {
+            builder.MuteAudio(); // ntfy: min and low priority arrive quietly
+        }
+        else
+        {
+            ApplyAudio(builder, App.Settings.SoundKeyForPriority(message.Priority));
+        }
+
+        if (extras && UrlLauncher.ToSafeUri(message.Click) is not null)
+        {
+            builder.AddArgument(ClickArg, message.Click);
+        }
+        builder.AddArgument(ServerArg, message.ServerUrl).AddArgument(TopicArg, message.Topic);
+
+        var notification = builder.BuildNotification();
+
+        // Lets an action with "clear" remove this toast from Action Center.
+        if (!string.IsNullOrEmpty(message.Id) && message.Id.Length <= 64)
+        {
+            notification.Tag = message.Id;
+        }
+        // Lets reading a topic in the app remove its toasts.
+        notification.Group = GroupFor(message.ServerUrl, message.Topic);
+
+        if (quiet)
+        {
+            notification.SuppressDisplay = true; // straight to Action Center, no popup
+        }
+        else if (message.Priority >= 4)
+        {
+            // High and max priority: shown ahead of other toasts in Action Center.
+            notification.Priority = AppNotificationPriority.High;
+        }
+
+        return notification;
     }
 
     private readonly object _showGate = new();
@@ -259,6 +311,23 @@ public sealed class NotificationService
         catch (Exception ex)
         {
             Log.Error("Removing a topic's toasts failed", ex);
+        }
+    }
+
+    /// <summary>Removes all of the app's toasts (the whole history was cleared).</summary>
+    public async Task RemoveAllAsync()
+    {
+        if (!_registered)
+        {
+            return;
+        }
+        try
+        {
+            await AppNotificationManager.Default.RemoveAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Removing the toasts failed", ex);
         }
     }
 

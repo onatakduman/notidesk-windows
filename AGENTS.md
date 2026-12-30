@@ -27,6 +27,8 @@ data into files, commits, issues or logs.
 | `Services/SubscriptionManager.cs` | ntfy streaming, reconnect watchdog, `since=` catch-up, own-message detection |
 | `Services/NotificationService.cs` | Windows toasts |
 | `Services/PersistenceService.cs` | JSON state in `%LOCALAPPDATA%\Packages\ONATAKDUMAN.ntfy_7pe54xh56ptzt\LocalState` (`subscriptions.json`, `messages.json`, `settings.json`) |
+| `Services/ServerError.cs` | Texts for refused requests (401/403/413/429) and whether to retry slowly |
+| `Views/FileDrop.cs` | One dropped file for the feed and the publish dialog, no folders |
 | `Services/UrlLauncher.cs` | Only http/https/mailto are opened from message content |
 | `Services/Log.cs` | Local log (`LocalState\Diagnostics\notidesk.log`), including what Windows recorded about the previous crash. Use `Log.Error`/`Log.Info`, not `Debug.WriteLine` (compiled out of Release). Never log topics, message text or credentials |
 | `Services/Lifecycle.cs` | Restart after an update or crash, exit watchdog |
@@ -79,6 +81,12 @@ data into files, commits, issues or logs.
 - **Use `DispatcherQueue.Post`, not `TryEnqueue`:** an exception that leaves a `TryEnqueue`
   callback can end the process without reaching `App.UnhandledException`.
 - **Open dialogs with `Dialogs.ShowAsync`:** a second open `ContentDialog` throws.
+- **No deferral during long work in a ContentDialog:** it also blocks Cancel. Cancel the
+  click (`args.Cancel = true`), do the work, then `Hide()`.
+- **H.NotifyIcon disposes the icon you replace:** assign a clone, never a shared `Icon`,
+  or the tray icon fails after the first change.
+- **Save through `PersistenceService` only:** it writes in call order and keeps a `.bak` of
+  topics and settings, which is restored when the file is damaged.
 - **Never rebuild the feed for one message**, and change many messages with
   `BulkObservableCollection` (one notification).
 - **Text boxes return `\r` line breaks**, and .NET only sends ASCII headers unless told
@@ -93,6 +101,9 @@ data into files, commits, issues or logs.
   the GUI or take a screenshot, run the command through a one-shot scheduled task with
   `LogonType Interactive`. With a cmd default shell, put PowerShell into a `.ps1` and
   run it with `-File` instead of fighting quoting.
+- **Registering a test package over SSH fails (0x80070005):** run `Add-AppxPackage -Register`
+  through the same scheduled task. Change the package name in the copied manifest, so the
+  installed Store version and its data stay untouched.
 - **Testing Start with Windows needs a real sign-in.** A Hyper-V VM with auto-logon
   works: install the Windows App Runtime framework MSIX (from the NuGet cache,
   `microsoft.windowsappsdk.runtime/<ver>/tools/MSIX`), register the app, flip the toggle

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,7 +20,8 @@ public static class ImageLoader
     // credentials never reach a host the server redirects to (e.g. S3 attachment storage).
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(20) };
 
-    private const int MaxCachedImages = 32;
+    /// <summary>Attachments can be up to 15 MB each, so the limit is memory, not a count.</summary>
+    private const long MaxCachedBytes = 24 * 1024 * 1024;
     private static readonly ConcurrentDictionary<string, byte[]> Cache = new();
 
     /// <summary>Downloads <paramref name="url"/> with <paramref name="authorization"/>; null on failure or if larger than <paramref name="maxBytes"/>.</summary>
@@ -57,11 +59,14 @@ public static class ImageLoader
             }
 
             var bytes = buffer.ToArray();
-            if (Cache.Count >= MaxCachedImages)
+            if (Cache.Values.Sum(b => b.LongLength) + bytes.LongLength > MaxCachedBytes)
             {
                 Cache.Clear();
             }
-            Cache[key] = bytes;
+            if (bytes.LongLength <= MaxCachedBytes / 2)
+            {
+                Cache[key] = bytes;
+            }
             return bytes;
         }
         catch (Exception ex)

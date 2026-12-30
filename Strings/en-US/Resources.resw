@@ -156,10 +156,10 @@
     <value>Save</value>
   </data>
   <data name="Credential_AddTitle" xml:space="preserve">
-    <value>Add user</value>
+    <value>Add account</value>
   </data>
   <data name="Credential_EditTitle" xml:space="preserve">
-    <value>Edit user</value>
+    <value>Edit account</value>
   </data>
   <data name="Credential_ErrorToken" xml:space="preserve">
     <value>Access token is required.</value>
@@ -390,7 +390,7 @@
     <value>Appearance</value>
   </data>
   <data name="Settings_Authentication.Text" xml:space="preserve">
-    <value>Authentication</value>
+    <value>Accounts</value>
   </data>
   <data name="Settings_BackgroundNotifications.Text" xml:space="preserve">
     <value>Background notifications</value>
@@ -1054,5 +1054,122 @@
   </data>
   <data name="MsgTopicMenu.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Topic options</value>
+  </data>
+  <data name="Http_NoAccess" xml:space="preserve">
+    <value>The server refused access (HTTP {0}). Check the sign-in for this topic.</value>
+  </data>
+  <data name="Http_TooLarge" xml:space="preserve">
+    <value>The file is too large for this server, or its upload limit is used up (HTTP {0}).</value>
+  </data>
+  <data name="Http_TooMany" xml:space="preserve">
+    <value>Too many requests or connections for this server (HTTP {0}). Try again later.</value>
+  </data>
+  <data name="Http_Timeout" xml:space="preserve">
+    <value>The server didn't answer in time.</value>
+  </data>
+  <data name="Http_Canceled" xml:space="preserve">
+    <value>Canceled.</value>
+  </data>
+  <data name="Send_NotConfirmed" xml:space="preserve">
+    <value>The server didn't confirm the message. Check the server URL: an http:// address may need to be https://.</value>
+  </data>
+  <data name="Clear_Title" xml:space="preserve">
+    <value>Clear notifications</value>
+  </data>
+  <data name="Clear_Confirm" xml:space="preserve">
+    <value>Delete {0} messages from this PC? This can't be undone.</value>
+  </data>
+  <data name="Clear_ConfirmOne" xml:space="preserve">
+    <value>Delete 1 message from this PC? This can't be undone.</value>
+  </data>
+  <data name="Clear_Button" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Sidebar_Unread" xml:space="preserve">
+    <value>{0} unread</value>
+  </data>
+  <data name="Drop_SendTo" xml:space="preserve">
+    <value>Send to {0}</value>
+  </data>
+  <data name="Drop_Send" xml:space="preserve">
+    <value>Send as a notification</value>
+  </data>
+  <data name="Drop_Attach" xml:space="preserve">
+    <value>Attach</value>
+  </data>
+  <data name="Drop_OnlyOne" xml:space="preserve">
+    <value>A message can have one file. Drop one file at a time.</value>
+  </data>
+  <data name="Drop_NotAFile" xml:space="preserve">
+    <value>This can't be attached. Drop a file, not a folder.</value>
+  </data>
+  <data name="Settings_DefaultServerInvalid.Text" xml:space="preserve">
+    <value>Not saved: enter an address that starts with https:// or http://.</value>
+  </data>
+  <data name="Topic_MarkAllRead.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Mark all as read</value>
+  </data>
+  <data name="Topic_AttachFile.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Attach a file</value>
+  </data>
+  <data name="Topic_Priority.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Priority</value>
+  </data>
+  <data name="MainWindow_More.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>More</value>
+  </data>
+  <data name="PreviewSoundButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Preview sound</value>
+  </data>
+  <data name="RemoveSoundButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Remove sound</value>
+  </data>
+  <data name="SendDlg_Clear.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="Settings_Edit.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="Settings_Remove.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="Settings_Unsubscribe.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Unsubscribe</value>
+  </data>
+  <data name="Topic_ClearAllNotificationsShown.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Clear all notifications shown here</value>
+  </data>
+  <data name="Topic_CopyCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Copy command</value>
+  </data>
+  <data name="Topic_Delete.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Topic_MoreOptions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>More options</value>
+  </data>
+  <data name="Topic_Send.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Send</value>
+  </data>
+  <data name="Topic_MarkAllRead.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Mark all as read</value>
+  </data>
+  <data name="Topic_AttachFile.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Attach a file</value>
+  </data>
+  <data name="Btn_Subscribe.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Subscribe to topic</value>
+  </data>
+  <data name="Btn_Publish.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Publish notification</value>
+  </data>
+  <data name="Btn_ConnectAgent.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Connect an agent…</value>
+  </data>
+  <data name="Btn_Settings.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="Send_UploadInterrupted" xml:space="preserve">
+    <value>The connection closed during the upload. The file may be too large for this server.</value>
   </data>
 </root>

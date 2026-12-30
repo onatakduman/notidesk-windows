@@ -445,6 +445,9 @@ public partial class IconChoice : ObservableObject
     public partial string Letter { get; set; } = "#";
 
     public string Name => Loc.S(Key is null ? "Appearance_FirstLetter" : "Icon_" + Key.Replace('.', '_'));
+
+    /// <summary>Read by screen readers.</summary>
+    public override string ToString() => Name;
 }
 
 /// <summary>An avatar colour choice: <see cref="Hex"/> null is automatic.</summary>
@@ -464,6 +467,9 @@ public partial class ColorChoice : ObservableObject
     public partial Microsoft.UI.Xaml.Media.Brush Brush { get; set; }
 
     public string Name => Hex is null ? Loc.S("Appearance_AutomaticColor") : Hex;
+
+    /// <summary>Read by screen readers.</summary>
+    public override string ToString() => Name;
 
     public void SetAuto(string hex)
     {

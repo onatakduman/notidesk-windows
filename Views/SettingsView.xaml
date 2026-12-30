@@ -51,17 +51,25 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock x:Uid="Settings_DefaultServerURL" Text="Default server URL" />
+                            <TextBlock x:Name="DefaultServerUrlLabel" x:Uid="Settings_DefaultServerURL" Text="Default server URL" />
                             <TextBlock
                                 x:Uid="Settings_PreFilledWhenSubscribing"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{StaticResource CaptionTextBlockStyle}"
                                 Text="Pre-filled when subscribing or sending." />
+                            <TextBlock
+                                x:Uid="Settings_DefaultServerInvalid"
+                                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="Not saved: enter an address that starts with https:// or http://."
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind helpers:XamlHelpers.BoolToVisibility(ViewModel.DefaultServerInvalid), Mode=OneWay}" />
                         </StackPanel>
                         <TextBox
                             Grid.Column="1"
                             MinWidth="260"
                             AutomationProperties.AutomationId="DefaultServerUrl"
+                            AutomationProperties.LabeledBy="{x:Bind DefaultServerUrlLabel}"
                             Text="{x:Bind ViewModel.DefaultServerUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     </Grid>
                 </Border>
@@ -82,7 +90,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock x:Uid="Settings_BackgroundNotifications" Text="Background notifications" />
+                            <TextBlock x:Name="NotificationsToggleLabel" x:Uid="Settings_BackgroundNotifications" Text="Background notifications" />
                             <TextBlock
                                 x:Uid="Settings_RaiseAWindowsToast"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -92,6 +100,7 @@
                         <ToggleSwitch
                             Grid.Column="1"
                             AutomationProperties.AutomationId="NotificationsToggle"
+                            AutomationProperties.LabeledBy="{x:Bind NotificationsToggleLabel}"
                             IsOn="{x:Bind ViewModel.NotificationsEnabled, Mode=TwoWay}" />
                         <StackPanel
                             Grid.Row="1"
@@ -118,7 +127,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock x:Uid="Settings_NotificationSound" Text="Notification sound" />
+                            <TextBlock x:Name="SoundSelectorLabel" x:Uid="Settings_NotificationSound" Text="Notification sound" />
                             <TextBlock
                                 x:Uid="Settings_SoundPlayedWhenA"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -129,6 +138,7 @@
                             Grid.Column="1"
                             MinWidth="180"
                             AutomationProperties.AutomationId="SoundSelector"
+                            AutomationProperties.LabeledBy="{x:Bind SoundSelectorLabel}"
                             ItemsSource="{x:Bind ViewModel.SoundLabels}"
                             SelectedIndex="{x:Bind ViewModel.NotificationSoundIndex, Mode=TwoWay}" />
                         <Button
@@ -156,7 +166,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock x:Uid="SettingsHighSoundTitle" Text="High priority sound" />
+                            <TextBlock x:Name="HighSoundSelectorLabel" x:Uid="SettingsHighSoundTitle" Text="High priority sound" />
                             <TextBlock
                                 x:Uid="SettingsHighSoundDescription"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -168,6 +178,7 @@
                             Grid.Column="1"
                             MinWidth="180"
                             AutomationProperties.AutomationId="HighSoundSelector"
+                            AutomationProperties.LabeledBy="{x:Bind HighSoundSelectorLabel}"
                             ItemsSource="{x:Bind ViewModel.HighSoundLabels}"
                             SelectedIndex="{x:Bind ViewModel.HighPrioritySoundIndex, Mode=TwoWay}" />
                         <Button
@@ -272,7 +283,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock x:Uid="Settings_MinimumPriority" Text="Minimum priority" />
+                            <TextBlock x:Name="MinPrioritySelectorLabel" x:Uid="Settings_MinimumPriority" Text="Minimum priority" />
                             <TextBlock
                                 x:Uid="Settings_OnlyShowNotificationsAt"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -283,6 +294,7 @@
                             Grid.Column="1"
                             MinWidth="160"
                             AutomationProperties.AutomationId="MinPrioritySelector"
+                            AutomationProperties.LabeledBy="{x:Bind MinPrioritySelectorLabel}"
                             SelectedIndex="{x:Bind ViewModel.MinPriorityIndex, Mode=TwoWay}">
                             <ComboBoxItem x:Uid="Settings_MinAndAbove" Content="Min and above" />
                             <ComboBoxItem x:Uid="Settings_LowAndAbove" Content="Low and above" />
@@ -305,7 +317,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock x:Uid="Settings_KeepRunningInThe" Text="Keep running in the tray" />
+                            <TextBlock x:Name="TrayToggleLabel" x:Uid="Settings_KeepRunningInThe" Text="Keep running in the tray" />
                             <TextBlock
                                 x:Uid="Settings_ClosingTheWindowHides"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -315,6 +327,7 @@
                         <ToggleSwitch
                             Grid.Column="1"
                             AutomationProperties.AutomationId="TrayToggle"
+                            AutomationProperties.LabeledBy="{x:Bind TrayToggleLabel}"
                             IsOn="{x:Bind ViewModel.MinimizeToTrayOnClose, Mode=TwoWay}" />
                     </Grid>
                 </Border>
@@ -331,7 +344,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock x:Uid="Settings_StartWithWindows" Text="Start with Windows" />
+                            <TextBlock x:Name="StartupToggleLabel" x:Uid="Settings_StartWithWindows" Text="Start with Windows" />
                             <TextBlock
                                 x:Uid="Settings_LaunchWhenYouSign"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -347,6 +360,7 @@
                         <ToggleSwitch
                             Grid.Column="1"
                             AutomationProperties.AutomationId="StartupToggle"
+                            AutomationProperties.LabeledBy="{x:Bind StartupToggleLabel}"
                             IsEnabled="{x:Bind ViewModel.CanChangeLaunchAtStartup, Mode=OneWay}"
                             IsOn="{x:Bind ViewModel.LaunchAtStartup, Mode=TwoWay}" />
                     </Grid>
@@ -364,7 +378,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock x:Uid="Settings_Appearance" Text="Appearance" />
+                            <TextBlock x:Name="ThemeSelectorLabel" x:Uid="Settings_Appearance" Text="Appearance" />
                             <TextBlock
                                 x:Uid="Settings_LightDarkOrFollow"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -375,6 +389,7 @@
                             Grid.Column="1"
                             MinWidth="160"
                             AutomationProperties.AutomationId="ThemeSelector"
+                            AutomationProperties.LabeledBy="{x:Bind ThemeSelectorLabel}"
                             SelectedIndex="{x:Bind ViewModel.ThemeIndex, Mode=TwoWay}">
                             <ComboBoxItem x:Uid="Settings_System" Content="System" />
                             <ComboBoxItem x:Uid="Settings_Light" Content="Light" />
@@ -396,7 +411,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Spacing="2">
-                                <TextBlock x:Uid="SettingsLanguageTitle" Text="Language" />
+                                <TextBlock x:Name="LanguageSelectorLabel" x:Uid="SettingsLanguageTitle" Text="Language" />
                                 <TextBlock
                                     x:Uid="SettingsLanguageDescription"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -407,6 +422,7 @@
                                 Grid.Column="1"
                                 MinWidth="160"
                                 AutomationProperties.AutomationId="LanguageSelector"
+                                AutomationProperties.LabeledBy="{x:Bind LanguageSelectorLabel}"
                                 SelectedIndex="{x:Bind ViewModel.LanguageIndex, Mode=TwoWay}">
                                 <ComboBoxItem x:Uid="SettingsLanguageSystem" Content="System default" />
                                 <ComboBoxItem Content="English" />
@@ -442,7 +458,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock x:Uid="Settings_MessageOrder" Text="Message order" />
+                            <TextBlock x:Name="MessageOrderSelectorLabel" x:Uid="Settings_MessageOrder" Text="Message order" />
                             <TextBlock
                                 x:Uid="Settings_WhereTheNewestMessage"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -453,6 +469,7 @@
                             Grid.Column="1"
                             MinWidth="160"
                             AutomationProperties.AutomationId="MessageOrderSelector"
+                            AutomationProperties.LabeledBy="{x:Bind MessageOrderSelectorLabel}"
                             SelectedIndex="{x:Bind ViewModel.MessageOrderIndex, Mode=TwoWay}">
                             <ComboBoxItem x:Uid="Settings_NewestOnTop" Content="Newest on top" />
                             <ComboBoxItem x:Uid="Settings_OldestOnTop" Content="Oldest on top" />
@@ -472,7 +489,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock x:Uid="Settings_MaximumStoredMessages" Text="Maximum stored messages" />
+                            <TextBlock x:Name="MaxHistoryLabel" x:Uid="Settings_MaximumStoredMessages" Text="Maximum stored messages" />
                             <TextBlock
                                 x:Uid="Settings_OldestMessagesAreDropped"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -483,6 +500,7 @@
                             Grid.Column="1"
                             MinWidth="160"
                             AutomationProperties.AutomationId="MaxHistory"
+                            AutomationProperties.LabeledBy="{x:Bind MaxHistoryLabel}"
                             Maximum="100000"
                             Minimum="50"
                             SpinButtonPlacementMode="Inline"
@@ -665,7 +683,7 @@
                                     TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <Button Command="{x:Bind ViewModel.PurchaseSupporterCommand}" Style="{StaticResource AccentButtonStyle}">
+                                <Button AutomationProperties.Name="{x:Bind ViewModel.SupporterButtonText, Mode=OneWay}" Command="{x:Bind ViewModel.PurchaseSupporterCommand}" Style="{StaticResource AccentButtonStyle}">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <FontIcon FontSize="14" Glyph="&#xEB51;" />
                                         <TextBlock Text="{x:Bind ViewModel.SupporterButtonText, Mode=OneWay}" />

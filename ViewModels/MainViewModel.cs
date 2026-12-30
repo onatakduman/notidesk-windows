@@ -64,7 +64,27 @@ public partial class MainViewModel : ObservableObject
 
     public string NoResultsText => Loc.F("Search_NoMatch", SearchText.Trim());
 
-    partial void OnSearchTextChanged(string value) => RebuildCurrentMessages(scrollToNewest: true);
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _searchTimer;
+
+    partial void OnSearchTextChanged(string value)
+    {
+        // Not on every key: with a long history each search takes a moment.
+        _searchTimer ??= App.DispatcherQueue.CreateTimer();
+        _searchTimer.Stop();
+        if (value.Length == 0)
+        {
+            RebuildCurrentMessages(scrollToNewest: true);
+            return;
+        }
+        _searchTimer.Interval = TimeSpan.FromMilliseconds(150);
+        _searchTimer.IsRepeating = false;
+        _searchTimer.Tick -= OnSearchTimer;
+        _searchTimer.Tick += OnSearchTimer;
+        _searchTimer.Start();
+    }
+
+    private void OnSearchTimer(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) =>
+        RebuildCurrentMessages(scrollToNewest: true);
 
     /// <summary>When true, the content area shows Settings instead of the topic feed.</summary>
     [ObservableProperty]
@@ -114,9 +134,11 @@ public partial class MainViewModel : ObservableObject
             {
                 return "curl -d \"Hello world\" ntfy.sh/mytopic";
             }
-            var baseUrl = sub.ServerUrl.TrimEnd('/');
-            var host = Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) ? uri.Authority : baseUrl;
-            return $"curl -d \"Backup successful 🎉\" {host}/{sub.Topic}";
+            // curl assumes http:// without a scheme, which only ntfy.sh is known to accept.
+            var server = ServerCredential.SameServer(sub.ServerUrl, "https://ntfy.sh")
+                ? "ntfy.sh"
+                : sub.ServerUrl.Trim().TrimEnd('/');
+            return $"curl -d \"Backup successful 🎉\" {server}/{sub.Topic}";
         }
     }
 
@@ -137,6 +159,7 @@ public partial class MainViewModel : ObservableObject
         {
             _lastRealEntry.PropertyChanged -= OnSelectedEntryPropertyChanged;
         }
+        SwitchDraft(_lastRealEntry?.Subscription, value?.Subscription);
         _lastRealEntry = value;
         if (value is not null)
         {
@@ -148,6 +171,7 @@ public partial class MainViewModel : ObservableObject
         MarkVisibleTopicRead();
         RebuildCurrentMessages(scrollToNewest: true);
         OnPropertyChanged(nameof(IsAllSelected));
+        OnPropertyChanged(nameof(CanMarkAllRead));
         OnPropertyChanged(nameof(SelectedSubscription));
         OnPropertyChanged(nameof(SelectedTitle));
         OnPropertyChanged(nameof(SelectedSubtitle));
@@ -293,13 +317,23 @@ public partial class MainViewModel : ObservableObject
         // the feed each time redrew every visible card and lost the scroll position.
         switch (e.Action)
         {
-            case NotifyCollectionChangedAction.Add when e.NewStartingIndex == 0 && e.NewItems is [NtfyMessage added]:
+            case NotifyCollectionChangedAction.Add when e.NewItems is [NtfyMessage added]:
                 if (FeedFilter()(added))
                 {
+                    // Usually the newest; topics catching up can bring older ones.
                     var newestFirst = App.Settings.NewestFirst;
-                    CurrentMessages.Insert(newestFirst ? 0 : CurrentMessages.Count, added);
+                    var newer = 0;
+                    while (newer < CurrentMessages.Count &&
+                        CurrentMessages[newestFirst ? newer : CurrentMessages.Count - 1 - newer].Time > added.Time)
+                    {
+                        newer++;
+                    }
+                    CurrentMessages.Insert(newestFirst ? newer : CurrentMessages.Count - newer, added);
                     OnFeedChanged();
-                    MessageArrived?.Invoke(added);
+                    if (newer == 0)
+                    {
+                        MessageArrived?.Invoke(added);
+                    }
                 }
                 break;
 
@@ -308,13 +342,42 @@ public partial class MainViewModel : ObservableObject
                 {
                     OnFeedChanged();
                 }
+                DropUnreadOfRemoved();
                 break;
 
             default:
                 RebuildCurrentMessages();
+                DropUnreadOfRemoved();
                 break;
         }
     }
+
+    /// <summary>A topic can't have more unread messages than messages (they were deleted).</summary>
+    private void DropUnreadOfRemoved()
+    {
+        foreach (var entry in Entries.Where(en => en.IsTopic && en.HasUnread))
+        {
+            var sub = entry.Subscription!;
+            var left = _manager.Messages.Count(m =>
+                m.Topic == sub.Topic && ServerCredential.SameServer(m.ServerUrl, sub.ServerUrl));
+            entry.UnreadCount = Math.Min(entry.UnreadCount, left);
+        }
+        UpdateUnreadIndicator();
+    }
+
+    /// <summary>"Mark all as read" in "All notifications".</summary>
+    public void MarkAllRead()
+    {
+        foreach (var entry in Entries.Where(en => en.IsTopic && en.HasUnread))
+        {
+            entry.UnreadCount = 0;
+            _ = App.Notifications.RemoveTopicAsync(entry.Subscription!.ServerUrl, entry.Subscription.Topic);
+        }
+        UpdateUnreadIndicator();
+    }
+
+    /// <summary>Shows "Mark all as read": the feed of every topic, with something unread.</summary>
+    public bool CanMarkAllRead => IsAllSelected && _totalUnread > 0;
 
     /// <summary>
     /// A new message was added to the visible feed. The view follows it if the user is at
@@ -398,6 +461,7 @@ public partial class MainViewModel : ObservableObject
         if (total != _totalUnread)
         {
             _totalUnread = total;
+            OnPropertyChanged(nameof(CanMarkAllRead));
             UnreadTotalChanged?.Invoke(total);
         }
     }
@@ -481,6 +545,34 @@ public partial class MainViewModel : ObservableObject
 
     // --- Quick compose bar (bottom of the topic feed) ---
 
+    private sealed record Draft(string Text, string Title, string Tags, int Priority);
+
+    private readonly System.Collections.Generic.Dictionary<string, Draft> _drafts = new();
+
+    /// <summary>
+    /// Every topic has its own unsent message. One text for all of them sent what was typed
+    /// for one topic to another.
+    /// </summary>
+    private void SwitchDraft(Subscription? from, Subscription? to)
+    {
+        if (from == to)
+        {
+            return;
+        }
+        if (from is not null)
+        {
+            _drafts[from.Id] = new Draft(ComposeText, ComposeTitle, ComposeTags, ComposePriorityIndex);
+        }
+        var draft = to is not null && _drafts.Remove(to.Id, out var saved)
+            ? saved
+            : new Draft(string.Empty, string.Empty, string.Empty, 2);
+        ComposeText = draft.Text;
+        ComposeTitle = draft.Title;
+        ComposeTags = draft.Tags;
+        ComposePriorityIndex = draft.Priority;
+        ComposeError = null;
+    }
+
     [ObservableProperty]
     public partial string ComposeText { get; set; } = string.Empty;
 
@@ -518,19 +610,35 @@ public partial class MainViewModel : ObservableObject
         IsComposing = true;
         var title = string.IsNullOrWhiteSpace(ComposeTitle) ? null : ComposeTitle.Trim();
         var tags = string.IsNullOrWhiteSpace(ComposeTags) ? null : ComposeTags.Trim();
+        var priority = ComposePriorityIndex;
         ComposeText = string.Empty;
 
         try
         {
             var (ok, error) = await _manager.PublishQuickAsync(
-                sub.ServerUrl, sub.Topic, text, title, ComposePriorityIndex + 1, tags);
-            if (!ok)
+                sub.ServerUrl, sub.Topic, text, title, priority + 1, tags);
+            if (SelectedSubscription != sub)
+            {
+                // Another topic is open by now: keep the message where it belongs.
+                if (!ok && (!_drafts.TryGetValue(sub.Id, out var draft) || draft.Text.Length == 0))
+                {
+                    _drafts[sub.Id] = new Draft(text, title ?? string.Empty, tags ?? string.Empty, priority);
+                }
+            }
+            else if (!ok)
             {
                 ComposeError = Loc.F("Send_Failed", error);
                 if (string.IsNullOrEmpty(ComposeText))
                 {
                     ComposeText = text; // nothing typed meanwhile: give the message back
                 }
+            }
+            else
+            {
+                // The next message shouldn't go out with this one's title or as "Max".
+                ComposeTitle = string.Empty;
+                ComposeTags = string.Empty;
+                ComposePriorityIndex = 2;
             }
         }
         finally
@@ -546,10 +654,16 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(CanActOnTopic));
     }
 
-    /// <summary>Removes the selected topic's messages (or all, when "All" is selected).</summary>
+    /// <summary>
+    /// Removes the messages shown: what the search found, the selected topic's, or all.
+    /// </summary>
     public void ClearCurrent()
     {
-        if (SelectedSubscription is { } sub)
+        if (IsSearching)
+        {
+            _manager.DeleteMessages(CurrentMessages.ToList());
+        }
+        else if (SelectedSubscription is { } sub)
         {
             _manager.ClearMessagesForTopic(sub.ServerUrl, sub.Topic);
         }

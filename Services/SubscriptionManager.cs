@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -54,10 +55,14 @@ public sealed class SubscriptionManager
     {
         RequestHeaderEncodingSelector = (_, _) => Encoding.UTF8,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        ConnectTimeout = TimeSpan.FromSeconds(30),
     })
     {
-        Timeout = TimeSpan.FromSeconds(100),
+        // Per request, see PublishAsync: a large file may take longer than any fixed limit.
+        Timeout = Timeout.InfiniteTimeSpan,
     };
+
+    private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(100);
 
     private readonly Dictionary<string, CancellationTokenSource> _running = new();
     private readonly HashSet<string> _seenMessageIds = new();
@@ -106,7 +111,8 @@ public sealed class SubscriptionManager
             Subscriptions.Add(sub);
         }
 
-        var history = _persistence.LoadMessages();
+        // Newest first; older versions could save them mixed up.
+        var history = _persistence.LoadMessages().OrderByDescending(m => m.Time).ToList();
         Messages.ReplaceAll(history);
         foreach (var msg in history)
         {
@@ -167,6 +173,39 @@ public sealed class SubscriptionManager
         // thread, and _running is only touched on the UI thread.
         Stop(sub);
         Start(sub);
+        await SaveSubscriptionsAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A saved account's sign-in changed: topics that were added with it carry a copy, which
+    /// would go on using the old password. UI thread.
+    /// </summary>
+    public async Task UpdateSignInAsync(ServerCredential before, ServerCredential after)
+    {
+        var changed = Subscriptions.Where(s =>
+            ServerCredential.SameServer(s.ServerUrl, before.ServerUrl) &&
+            s.AuthMode == before.AuthMode &&
+            (before.AuthMode == AuthMode.Token ? s.Token == before.Token : s.Username == before.Username)).ToList();
+        foreach (var sub in changed)
+        {
+            if (ServerCredential.SameServer(before.ServerUrl, after.ServerUrl))
+            {
+                sub.AuthMode = after.AuthMode;
+                sub.Token = after.Token;
+                sub.Username = after.Username;
+                sub.Password = after.Password;
+            }
+        }
+        // Every topic of these servers: one without its own sign-in uses the account's.
+        foreach (var sub in Subscriptions.ToList())
+        {
+            if (ServerCredential.SameServer(sub.ServerUrl, after.ServerUrl) ||
+                ServerCredential.SameServer(sub.ServerUrl, before.ServerUrl))
+            {
+                Stop(sub);
+                Start(sub);
+            }
+        }
         await SaveSubscriptionsAsync().ConfigureAwait(false);
     }
 
@@ -347,6 +386,7 @@ public sealed class SubscriptionManager
         {
             SetStatus(sub, ConnectionStatus.Connecting, null, token);
             var opened = false;
+            ServerRefusedException? refused = null;
             try
             {
                 await StreamOnceAsync(
@@ -362,6 +402,7 @@ public sealed class SubscriptionManager
             }
             catch (Exception ex)
             {
+                refused = ex as ServerRefusedException;
                 SetStatus(sub, ConnectionStatus.Error, ex.Message, token);
                 // Once per kind of failure: an unreachable server retries every 30 s.
                 if (ex.Message != lastFailure)
@@ -378,9 +419,16 @@ public sealed class SubscriptionManager
 
             // A connection that was established resets the backoff (so a long-lived
             // stream that drops reconnects promptly); repeated failures back off
-            // exponentially, capped at 30 s.
-            attempt = opened ? 1 : Math.Min(attempt + 1, 6);
-            var delaySeconds = Math.Min(30, (int)Math.Pow(2, attempt));
+            // exponentially, capped at 30 s, or at 5 minutes when the server said no: a
+            // wrong password or "too many requests" isn't fixed by asking every 30 s, and
+            // the requests themselves keep the limit used up.
+            var slow = refused?.RetrySlowly == true;
+            attempt = opened ? 1 : Math.Min(attempt + 1, slow ? 9 : 6);
+            var delaySeconds = Math.Min(slow ? 300 : 30, (int)Math.Pow(2, attempt));
+            if (refused?.RetryAfter is { TotalSeconds: > 0 } wait)
+            {
+                delaySeconds = Math.Max(delaySeconds, (int)Math.Min(600, wait.TotalSeconds));
+            }
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(delaySeconds), token).ConfigureAwait(false);
@@ -427,10 +475,14 @@ public sealed class SubscriptionManager
             using var response = await _streamClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, idle.Token)
                 .ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+            if (!response.IsSuccessStatusCode)
+            {
+                throw await ServerRefusedException.FromAsync(response, idle.Token).ConfigureAwait(false);
+            }
 
             await using var stream = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
             using var reader = new StreamReader(stream, Encoding.UTF8);
+            var openedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
             while (true)
             {
@@ -468,6 +520,16 @@ public sealed class SubscriptionManager
                     case "open":
                         onOpen();
                         SetStatus(sub, ConnectionStatus.Connected, null, token);
+                        openedAt = msg.Time > 0 ? msg.Time : openedAt;
+                        if (string.IsNullOrEmpty(sinceId))
+                        {
+                            // Nothing received yet: resume from this moment (since= also takes
+                            // a unix time). Without a marker, whatever was published while the
+                            // app was closed or offline was never fetched for a quiet topic.
+                            sinceId = openedAt.ToString(CultureInfo.InvariantCulture);
+                            recordMessageId(sinceId);
+                            RememberStart(sub, sinceId, token);
+                        }
                         break;
                     case "keepalive":
                         break;
@@ -477,7 +539,7 @@ public sealed class SubscriptionManager
                             recordMessageId(msg.Id);
                         }
                         msg.ServerUrl = sub.ServerUrl;
-                        HandleMessage(sub, msg, token);
+                        HandleMessage(sub, msg, openedAt, token);
                         break;
                 }
             }
@@ -489,7 +551,20 @@ public sealed class SubscriptionManager
         }
     }
 
-    private void HandleMessage(Subscription sub, NtfyMessage msg, CancellationToken token)
+    /// <summary>Saves where a topic without any message yet resumes from.</summary>
+    private void RememberStart(Subscription sub, string marker, CancellationToken token)
+    {
+        _dispatcher.Post(() =>
+        {
+            if (!token.IsCancellationRequested && string.IsNullOrEmpty(sub.LastMessageId))
+            {
+                sub.LastMessageId = marker;
+                DebouncedSaveMessages();
+            }
+        });
+    }
+
+    private void HandleMessage(Subscription sub, NtfyMessage msg, long openedAt, CancellationToken token)
     {
         _dispatcher.Post(() =>
         {
@@ -510,8 +585,10 @@ public sealed class SubscriptionManager
                 // answers with every message it still has. Those older than the newest
                 // one we already received were seen here before; if they're not in
                 // history any more the user deleted or cleared them (or they were
-                // trimmed), so don't bring them back or toast them again.
-                if (msg.Time > 0 && msg.Time < sub.LastMessageTime)
+                // trimmed), so don't bring them back or toast them again. Only for what
+                // the server replays: a scheduled message is delivered up to some seconds
+                // after its time, when a newer message may already be here.
+                if (msg.Time > 0 && msg.Time < sub.LastMessageTime && msg.Time < openedAt - 60)
                 {
                     return;
                 }
@@ -521,7 +598,14 @@ public sealed class SubscriptionManager
                 sub.LastMessageTime = Math.Max(sub.LastMessageTime, msg.Time);
             }
 
-            Messages.Insert(0, msg);
+            // Newest first, by time: topics catching up side by side used to end up mixed
+            // (today, yesterday, today...).
+            var index = 0;
+            while (index < Messages.Count && Messages[index].Time > msg.Time)
+            {
+                index++;
+            }
+            Messages.Insert(index, msg);
             TrimHistory();
             DebouncedSaveMessages();
             RaiseOrHold(msg);
@@ -680,22 +764,38 @@ public sealed class SubscriptionManager
 
     // --- History ---
 
-    /// <summary>Removes only the messages belonging to a specific server+topic.</summary>
+    /// <summary>Removes only the messages belonging to a specific server+topic, and their toasts.</summary>
     public void ClearMessagesForTopic(string serverUrl, string topic)
     {
         Messages
             .RemoveWhere(m => m.Topic == topic && ServerCredential.SameServer(m.ServerUrl, serverUrl))
             .ForEach(Forget);
         DebouncedSaveMessages();
+        _ = App.Notifications.RemoveTopicAsync(serverUrl, topic);
     }
 
-    /// <summary>Removes a single message from history.</summary>
+    /// <summary>Removes a single message from history, and its toast.</summary>
     public void DeleteMessage(NtfyMessage message)
     {
         if (Messages.Remove(message))
         {
             Forget(message);
             DebouncedSaveMessages();
+            _ = App.Notifications.RemoveAsync(message);
+        }
+    }
+
+    /// <summary>Removes these messages from history (what a search shows), and their toasts.</summary>
+    public void DeleteMessages(IEnumerable<NtfyMessage> messages)
+    {
+        var doomed = new HashSet<NtfyMessage>(messages, ReferenceEqualityComparer.Instance);
+        var removed = Messages.RemoveWhere(doomed.Contains);
+        removed.ForEach(Forget);
+        DebouncedSaveMessages();
+        // Windows keeps at most 20 toasts of an app.
+        foreach (var message in removed.Take(20))
+        {
+            _ = App.Notifications.RemoveAsync(message);
         }
     }
 
@@ -704,20 +804,20 @@ public sealed class SubscriptionManager
         Messages.Clear();
         _seenMessageIds.Clear();
         DebouncedSaveMessages();
+        _ = App.Notifications.RemoveAllAsync();
     }
 
     /// <summary>
     /// Schedules a history write 1.5s after the last change. Must be called on the UI
-    /// thread (it snapshots the collections synchronously); the latest pending call
+    /// thread; the latest pending call
     /// wins, so writes coalesce during a burst, but no change waits longer than
     /// <see cref="MaxSaveDelay"/> (a topic with steady traffic was never saved).
     /// Subscriptions are saved too, since each one carries the ID of its newest message
-    /// (the reconnect marker).
+    /// (the reconnect marker). Both are read when the write starts: a copy taken here could
+    /// bring back a topic the user removed in the meantime.
     /// </summary>
     private void DebouncedSaveMessages()
     {
-        var messages = Messages.ToArray();
-        var subscriptions = Subscriptions.ToArray();
         lock (_saveGate)
         {
             _saveDebounce?.Cancel();
@@ -734,16 +834,13 @@ public sealed class SubscriptionManager
                     {
                         await Task.Delay(delay, token).ConfigureAwait(false);
                     }
-                    lock (_saveGate)
+                    _dispatcher.Post(() =>
                     {
-                        if (token.IsCancellationRequested)
+                        if (!token.IsCancellationRequested)
                         {
-                            return;
+                            _ = FlushMessagesAsync();
                         }
-                        _unsavedSince = null;
-                    }
-                    await _persistence.SaveMessagesAsync(messages).ConfigureAwait(false);
-                    await _persistence.SaveSubscriptionsAsync(subscriptions).ConfigureAwait(false);
+                    });
                 }
                 catch (OperationCanceledException)
                 {
@@ -795,25 +892,41 @@ public sealed class SubscriptionManager
     /// <summary>
     /// Publishes a message with the full set of ntfy options. When a local file
     /// is attached the request is a PUT with the file as the body; otherwise it
-    /// is a POST with the message text as the body. Returns (success, error).
+    /// is a POST with the message text as the body. Returns (success, error). A file is
+    /// read while it is sent and may take as long as it needs; <paramref name="cancel"/> stops it.
     /// </summary>
-    public async Task<(bool Success, string? Error)> PublishAsync(PublishOptions o)
+    public async Task<(bool Success, string? Error)> PublishAsync(PublishOptions o, CancellationToken cancel = default)
     {
-        var ownKey = o.NotifySelf ? null : BeginOwnPublish(o.ServerUrl, o.Topic);
+        // A message scheduled for later is a reminder to oneself: it should notify.
+        var ownKey = o.NotifySelf || !string.IsNullOrWhiteSpace(o.Delay)
+            ? null
+            : BeginOwnPublish(o.ServerUrl, o.Topic);
         string? publishedId = null;
         try
         {
             var baseUrl = o.ServerUrl.TrimEnd('/');
             var url = $"{baseUrl}/{Uri.EscapeDataString(o.Topic)}";
 
-            var uploadingFile = !string.IsNullOrWhiteSpace(o.LocalFilePath) && File.Exists(o.LocalFilePath);
+            var uploadingFile = !string.IsNullOrWhiteSpace(o.LocalFilePath);
+            if (uploadingFile && !File.Exists(o.LocalFilePath))
+            {
+                // Moved or deleted since it was chosen: don't send the message without it.
+                return (false, Loc.F("Send_ErrorFileMissing", Path.GetFileName(o.LocalFilePath!)));
+            }
 
             using var request = new HttpRequestMessage(
                 uploadingFile ? HttpMethod.Put : HttpMethod.Post, url);
 
             if (uploadingFile)
             {
-                request.Content = new ByteArrayContent(await File.ReadAllBytesAsync(o.LocalFilePath!).ConfigureAwait(false));
+                request.Content = new StreamContent(new FileStream(
+                    o.LocalFilePath!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+                    bufferSize: 81920, useAsync: true));
+                // Lets the server refuse a file that is too large before it is sent. HTTP/2
+                // also delivers a refusal that comes during the upload.
+                request.Headers.ExpectContinue = true;
+                request.Version = System.Net.HttpVersion.Version20;
+                request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
                 var fname = string.IsNullOrWhiteSpace(o.Filename) ? Path.GetFileName(o.LocalFilePath!) : o.Filename;
                 request.Headers.TryAddWithoutValidation("Filename", Lines(fname).Replace('\n', ' '));
                 // When the body is a file, the message text travels in a header.
@@ -870,15 +983,32 @@ public sealed class SubscriptionManager
                 request.Headers.TryAddWithoutValidation("Authorization", auth);
             }
 
-            using var response = await _publishClient.SendAsync(request).ConfigureAwait(false);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            if (!uploadingFile)
+            {
+                limit.CancelAfter(PublishTimeout);
+            }
+            using var response = await _publishClient.SendAsync(request, limit.Token).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {
                 publishedId = await ReadMessageIdAsync(response).ConfigureAwait(false);
-                return (true, null);
+                // ntfy always answers with the message. Anything else is a web page: an
+                // http:// address redirected to https turns the POST into a plain GET.
+                return publishedId is null ? (false, Loc.S("Send_NotConfirmed")) : (true, null);
             }
 
-            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            return (false, $"HTTP {(int)response.StatusCode}: {Truncate(body, 200)}");
+            var refused = await ServerRefusedException.FromAsync(response, limit.Token).ConfigureAwait(false);
+            return (false, refused.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            return (false, Loc.S(cancel.IsCancellationRequested ? "Http_Canceled" : "Http_Timeout"));
+        }
+        catch (HttpRequestException ex) when (ex.InnerException is IOException && !string.IsNullOrWhiteSpace(o.LocalFilePath))
+        {
+            // Over HTTP/1.1 a server that refuses the size just hangs up.
+            Log.Error("An upload was interrupted", ex);
+            return (false, Loc.S("Send_UploadInterrupted"));
         }
         catch (Exception ex)
         {
@@ -908,7 +1038,7 @@ public sealed class SubscriptionManager
         }
         catch (Exception ex)
         {
-            Log.Error("Could not read publish response", ex);
+            Log.Info($"The publish response was not a message: {ex.GetType().Name}");
             return null;
         }
     }
@@ -1028,7 +1158,4 @@ public sealed class SubscriptionManager
                 return null;
         }
     }
-
-    private static string Truncate(string s, int max) =>
-        string.IsNullOrEmpty(s) || s.Length <= max ? s : s[..max] + "…";
 }

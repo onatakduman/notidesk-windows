@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using NtfyDesktop.Models;
@@ -39,11 +40,13 @@ public static class TopicMenu
         menu.Items.Add(new MenuFlyoutSeparator());
         Add(Loc.S("MainWindow_SendTestNotification/Text"), "\uE724", () => SendTest(sub));
         Add(Loc.S("TopicMenuConnectAgent/Text"), "\uE756", () => _ = Dialogs.ShowAsync(new AgentDialog(sub)));
-        Add(Loc.S("TopicMenu_CopyUrl"), "\uE8C8", () => Copy(TopicUrl(sub)));
+        Add(Loc.S("TopicMenu_CopyUrl"), "\uE8C8", () => MessageMenu.Copy(TopicUrl(sub)));
         Add(Loc.S("TopicMenu_OpenInBrowser"), "\uE774", () => UrlLauncher.Open(TopicUrl(sub)));
         menu.Items.Add(new MenuFlyoutSeparator());
         Add(Loc.S("MainWindow_ClearAllNotifications/Text"), "\uE74D",
-            () => App.Subscriptions.ClearMessagesForTopic(sub.ServerUrl, sub.Topic));
+            () => ConfirmClear(
+                App.Subscriptions.Messages.Count(m => m.Topic == sub.Topic && ServerCredential.SameServer(m.ServerUrl, sub.ServerUrl)),
+                () => App.Subscriptions.ClearMessagesForTopic(sub.ServerUrl, sub.Topic)));
         Add(Loc.S("MainWindow_Unsubscribe/Text"), "\uE711", () => ConfirmUnsubscribe(sub));
         return menu;
     }
@@ -63,13 +66,6 @@ public static class TopicMenu
 
     private static string TopicUrl(Subscription sub) =>
         $"{sub.ServerUrl.Trim().TrimEnd('/')}/{Uri.EscapeDataString(sub.Topic)}";
-
-    private static void Copy(string text)
-    {
-        var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-        data.SetText(text);
-        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-    }
 
     private static async void SendTest(Subscription sub)
     {
@@ -94,6 +90,34 @@ public static class TopicMenu
         catch (Exception ex)
         {
             Log.Error("Sending the test failed", ex);
+        }
+    }
+
+    /// <summary>Asks before messages are deleted: there is no way to get them back.</summary>
+    public static async void ConfirmClear(int count, Action clear)
+    {
+        if (count == 0)
+        {
+            return;
+        }
+        try
+        {
+            var confirm = new ContentDialog
+            {
+                Title = Loc.S("Clear_Title"),
+                Content = count == 1 ? Loc.S("Clear_ConfirmOne") : Loc.F("Clear_Confirm", count),
+                PrimaryButtonText = Loc.S("Clear_Button"),
+                CloseButtonText = Loc.S("Common_Cancel"),
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await Dialogs.ShowAsync(confirm) == ContentDialogResult.Primary)
+            {
+                clear();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Clearing messages failed", ex);
         }
     }
 

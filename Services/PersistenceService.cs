@@ -20,6 +20,7 @@ public sealed class PersistenceService
     private const string SubscriptionsFile = "subscriptions.json";
     private const string MessagesFile = "messages.json";
     private const string SettingsFile = "settings.json";
+    private const string BackupSuffix = ".bak";
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -29,6 +30,10 @@ public sealed class PersistenceService
 
     private readonly string _folder;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
+
+    // Which save of each file is on disk: a write that had to wait must not replace a newer one.
+    private readonly Dictionary<string, long> _written = new();
+    private long _lastTicket;
 
     public PersistenceService()
     {
@@ -58,7 +63,7 @@ public sealed class PersistenceService
     }
 
     public Task SaveSubscriptionsAsync(IEnumerable<Subscription> subscriptions) =>
-        WriteAsync(SubscriptionsFile, new List<Subscription>(subscriptions));
+        WriteAsync(SubscriptionsFile, Serializer(new List<Subscription>(subscriptions)), keepBackup: true);
 
     // --- Messages ---
 
@@ -66,36 +71,23 @@ public sealed class PersistenceService
         ReadList<NtfyMessage>(MessagesFile);
 
     public Task SaveMessagesAsync(IEnumerable<NtfyMessage> messages) =>
-        WriteAsync(MessagesFile, new List<NtfyMessage>(messages));
+        WriteAsync(MessagesFile, Serializer(new List<NtfyMessage>(messages)), keepBackup: false);
 
     // --- Settings ---
 
     public AppSettings LoadSettings()
     {
-        try
-        {
-            var path = PathFor(SettingsFile);
-            if (File.Exists(path))
-            {
-                var json = File.ReadAllText(path);
-                var settings = JsonSerializer.Deserialize<AppSettings>(json, Options);
-                if (settings is not null)
-                {
-                    Normalize(settings);
-                    return settings;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Error("LoadSettings failed", ex);
-            KeepUnreadableFile(SettingsFile);
-        }
-        return new AppSettings();
+        var settings = Read<AppSettings>(SettingsFile) ?? new AppSettings();
+        Normalize(settings);
+        return settings;
     }
 
-    public Task SaveSettingsAsync(AppSettings settings) =>
-        WriteAsync(SettingsFile, settings);
+    /// <summary>UI thread: the settings are read here, before anything can change them.</summary>
+    public Task SaveSettingsAsync(AppSettings settings)
+    {
+        var json = JsonSerializer.SerializeToUtf8Bytes(settings, Options);
+        return WriteAsync(SettingsFile, () => json, keepBackup: true);
+    }
 
     // --- Helpers ---
 
@@ -135,47 +127,123 @@ public sealed class PersistenceService
 
     private List<T> ReadList<T>(string fileName)
     {
-        try
+        var list = Read<List<T>>(fileName) ?? new List<T>();
+        list.RemoveAll(item => item is null);
+        return list;
+    }
+
+    /// <summary>Reads a file, or its backup when it is missing or damaged; null if neither works.</summary>
+    private T? Read<T>(string fileName)
+        where T : class
+    {
+        var path = PathFor(fileName);
+        foreach (var candidate in new[] { path, path + BackupSuffix })
         {
-            var path = PathFor(fileName);
-            if (File.Exists(path))
+            try
             {
-                var json = File.ReadAllText(path);
-                var list = JsonSerializer.Deserialize<List<T>>(json, Options);
-                if (list is not null)
+                if (File.Exists(candidate) &&
+                    JsonSerializer.Deserialize<T>(ReadBytes(candidate), Options) is { } value)
                 {
-                    list.RemoveAll(item => item is null);
-                    return list;
+                    if (candidate != path)
+                    {
+                        Log.Info($"{fileName} was restored from its backup.");
+                        // Now, or the next save would back up the damaged file over the good copy.
+                        File.Copy(candidate, path, overwrite: true);
+                    }
+                    return value;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Read {Path.GetFileName(candidate)} failed", ex);
+                if (candidate == path)
+                {
+                    KeepUnreadableFile(fileName);
                 }
             }
         }
-        catch (Exception ex)
-        {
-            Log.Error($"Read {fileName} failed", ex);
-            KeepUnreadableFile(fileName);
-        }
-        return new List<T>();
+        return null;
     }
 
-    private async Task WriteAsync<T>(string fileName, T value)
+    /// <summary>
+    /// Antivirus or backup software can hold a file open for a moment. Going on with empty
+    /// data because of that would replace the user's topics at the next save.
+    /// </summary>
+    private static byte[] ReadBytes(string path)
     {
-        await _writeLock.WaitAsync().ConfigureAwait(false);
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            var json = JsonSerializer.Serialize(value, Options);
-            var path = PathFor(fileName);
-            var tmp = path + ".tmp";
-            await File.WriteAllTextAsync(tmp, json).ConfigureAwait(false);
-            // Atomic-ish replace so a crash mid-write can't truncate the real file.
-            File.Move(tmp, path, overwrite: true);
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var buffer = new MemoryStream();
+                stream.CopyTo(buffer);
+                return buffer.ToArray();
+            }
+            catch (IOException) when (attempt < 5)
+            {
+                Thread.Sleep(100 * attempt);
+            }
         }
-        catch (Exception ex)
+    }
+
+    private static Func<byte[]> Serializer<T>(T value) =>
+        () => JsonSerializer.SerializeToUtf8Bytes(value, Options);
+
+    private Task WriteAsync(string fileName, Func<byte[]> serialize, bool keepBackup)
+    {
+        var ticket = Interlocked.Increment(ref _lastTicket); // in the order of the calls
+        return Task.Run(async () =>
         {
-            Log.Error($"Write {fileName} failed", ex);
-        }
-        finally
+            await _writeLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_written.TryGetValue(fileName, out var newest) && newest > ticket)
+                {
+                    return;
+                }
+                var bytes = serialize();
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        Replace(PathFor(fileName), bytes, keepBackup);
+                        break;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 4)
+                    {
+                        await Task.Delay(100 * attempt).ConfigureAwait(false); // held open by another program
+                    }
+                }
+                _written[fileName] = ticket;
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Write {fileName} failed", ex);
+            }
+            finally
+            {
+                _writeLock.Release();
+            }
+        });
+    }
+
+    /// <summary>
+    /// Writes a new file and swaps it in, so a crash can't leave half a file. It is flushed
+    /// to the disk first: after a power cut the swap could survive without the contents.
+    /// </summary>
+    private static void Replace(string path, byte[] bytes, bool keepBackup)
+    {
+        var tmp = path + ".tmp";
+        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            _writeLock.Release();
+            stream.Write(bytes);
+            stream.Flush(flushToDisk: true);
         }
+        if (keepBackup && File.Exists(path))
+        {
+            File.Copy(path, path + BackupSuffix, overwrite: true);
+        }
+        File.Move(tmp, path, overwrite: true);
     }
 }

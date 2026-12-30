@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using NtfyDesktop.Models;
@@ -123,6 +124,11 @@ public partial class SendDialogViewModel : ObservableObject
 
     partial void OnStatusMessageChanged(string? value) => OnPropertyChanged(nameof(HasStatus));
 
+    private CancellationTokenSource? _cancel;
+
+    /// <summary>Stops a message or file that is still being sent.</summary>
+    public void CancelPublish() => _cancel?.Cancel();
+
     public void ClearLocalFile() => LocalFilePath = string.Empty;
 
     /// <summary>
@@ -160,6 +166,7 @@ public partial class SendDialogViewModel : ObservableObject
             ServerCredential.SameServer(s.ServerUrl, server) && s.Topic == topic);
 
         IsBusy = true;
+        _cancel = new CancellationTokenSource();
         try
         {
             var (success, error) = await _manager.PublishAsync(new PublishOptions
@@ -183,7 +190,7 @@ public partial class SendDialogViewModel : ObservableObject
                 Token = match?.Token,
                 Username = match?.Username,
                 Password = match?.Password,
-            });
+            }, _cancel.Token);
 
             if (!success)
             {
@@ -197,6 +204,8 @@ public partial class SendDialogViewModel : ObservableObject
                 MessageText = string.Empty;
                 Title = string.Empty;
                 LocalFilePath = string.Empty;
+                AttachFilename = string.Empty; // named the file that was just sent
+                AttachUrl = string.Empty;
                 StatusIsError = false;
                 StatusMessage = Loc.F("Send_Published", topic);
                 return false;

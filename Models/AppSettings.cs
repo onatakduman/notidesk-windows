@@ -58,4 +58,10 @@ public sealed class AppSettings
     /// or oldest on top (chat style). Settings files without it get the default.
     /// </summary>
     public bool NewestFirst { get; set; } = true;
+
+    /// <summary>Where the window was last, or null before the first run.</summary>
+    public WindowPlacement? Window { get; set; }
 }
+
+/// <summary>The window's normal (not maximized) bounds in screen pixels.</summary>
+public sealed record WindowPlacement(int X, int Y, int Width, int Height, bool Maximized);

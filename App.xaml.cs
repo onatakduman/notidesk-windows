@@ -252,6 +252,14 @@ public partial class App : Application
     {
         try
         {
+            Microsoft.Windows.BadgeNotifications.BadgeNotificationManager.Current.ClearBadge();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Clearing the taskbar badge failed", ex);
+        }
+        try
+        {
             Notifications.Unregister();
             // A launch from here on must start a new instance, not be handed to this one.
             AppInstance.GetCurrent().UnregisterKey();
